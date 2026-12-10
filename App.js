@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
@@ -119,8 +120,9 @@ function NotizenApp() {
   // Papierkorb-Modal State
   const [trashVisible, setTrashVisible] = useState(false);
 
-  // Einstellungs-Modal State & Kategorie-Verwaltung
+  // Einstellungs-Modal State, aufklappbares Handbuch & Kategorie-Verwaltung
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [manualExpanded, setManualExpanded] = useState(false); // Normalzustand: zusammengeklappt
   const [editingCategoryId, setEditingCategoryId] = useState(null);
   const [editingCategoryName, setEditingCategoryName] = useState('');
 
@@ -1141,7 +1143,7 @@ function NotizenApp() {
         </SafeAreaView>
       </Modal>
 
-      {/* MODAL 3: EINSTELLUNGEN, KATEGORIEN, BENUTZERHANDBUCH & ENTWICKLERINFO */}
+      {/* MODAL 3: EINSTELLUNGEN, KATEGORIEN, AUFKLAPPBARES HANDBUCH & ENTWICKLERINFO */}
       <Modal
         visible={settingsVisible}
         animationType="slide"
@@ -1331,8 +1333,9 @@ function NotizenApp() {
               )}
             </View>
 
+            {/* Aufklappbares Benutzerhandbuch (standardmäßig zusammengeklappt) */}
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
-              BENUTZERHANDBUCH
+              HILFE & ANLEITUNG
             </Text>
             <View
               style={[
@@ -1340,26 +1343,80 @@ function NotizenApp() {
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
-              <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                1. Notizen erstellen, kopieren & bearbeiten
-              </Text>
-              <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                Tippe auf das „+“-Symbol unten rechts, um eine neue Notiz anzulegen. Mit „📋“ kopierst du eine Notiz direkt in die Zwischenablage. Zum Bearbeiten tippe einfach auf eine bestehende Karte.
-              </Text>
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => setManualExpanded((prev) => !prev)}
+                style={styles.accordionHeader}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: manualExpanded }}
+              >
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={[styles.settingTitle, { color: theme.textPrimary, marginBottom: 2 }]}>
+                    Benutzerhandbuch für Einsteiger
+                  </Text>
+                  <Text style={[styles.settingDesc, { color: theme.textMuted }]}>
+                    {manualExpanded
+                      ? 'Tippe hier, um die Anleitung wieder einzuklappen.'
+                      : 'Tippe hier zum Aufklappen – alle Funktionen einfach erklärt.'}
+                  </Text>
+                </View>
+                <Text style={[styles.accordionChevron, { color: theme.accent }]}>
+                  {manualExpanded ? '▲' : '▼'}
+                </Text>
+              </TouchableOpacity>
 
-              <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                2. Kategorien, Sortierung & Papierkorb
-              </Text>
-              <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                Lege eigene Kategorien im Editor an und verwalte sie hier in den Einstellungen. Sortiere Notizen nach Bearbeitungsdatum, Erstelldatum oder Alphabet. Gelöschte Einträge lassen sich {TRASH_RETENTION_DAYS} Tage lang im Papierkorb (🗂️) wiederherstellen.
-              </Text>
+              {manualExpanded && (
+                <View style={[styles.accordionContent, { borderTopColor: theme.border }]}>
+                  <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
+                    1. Neue Notiz anlegen & speichern
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Tippe unten rechts auf den blauen/türkisen „+“-Knopf. Gib einen Titel und/oder Text ein und tippe oben rechts auf „Speichern“.
+                  </Text>
 
-              <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                3. Lokale Datenspeicherung
-              </Text>
-              <Text style={[styles.manualText, { color: theme.textSecondary, marginBottom: 0 }]}>
-                Alle Notizen, Kategorien, Sortierungen, Schriftgrößen sowie deine Design-Auswahl werden automatisch und offline über AsyncStorage auf deinem Gerät gespeichert.
-              </Text>
+                  <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
+                    2. Notiz ansehen, bearbeiten & kopieren
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Tippe auf eine Notizkarte, um sie zu öffnen und zu bearbeiten. Mit dem Kopier-Symbol („📋“) auf der Karte oder im Editor kopierst du Titel und Text sofort in die Zwischenablage (z. B. zum Einfügen in andere Apps).
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
+                    3. Wichtige Notizen oben anpinnen
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Tippe auf das Pin-Symbol („📌“) einer Notiz oder aktiviere im Editor „Notiz oben anpinnen“. Angepinnte Notizen bleiben immer ganz oben in deiner Liste.
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
+                    4. Eigene Kategorien anlegen & verwalten
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Im Editor kannst du unter „Neue Kategorie eingeben...“ einen eigenen Namen tippen und auf „+ Anlegen“ drücken. Oben im Hauptbildschirm filterst du damit gezielt; in den Einstellungen kannst du Kategorien umbenennen oder löschen.
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
+                    5. Suchen & Sortieren
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Nutze die Suchleiste („Notizen durchsuchen...“), um Titel und Texte zu durchsuchen. Mit den Sortier-Buttons („Bearbeitet“, „Erstellt“, „A–Z“, „Z–A“) legst du die Reihenfolge fest.
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
+                    6. Löschen & Papierkorb (7 Tage)
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Über das Papierkorb-Symbol („🗑️“) auf einer Notiz oder im Editor verschiebst du Einträge in den Papierkorb (🗂️ oben neben den Einstellungen). Dort kannst du sie {TRASH_RETENTION_DAYS} Tage lang wiederherstellen oder endgültig löschen.
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
+                    7. Dunkelmodus, Schriftgröße & offline Speichern
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary, marginBottom: 0 }]}>
+                    In den Einstellungen wechselst du zwischen Hell- und Dunkelmodus und wählst „Klein“, „Mittel“ oder „Groß“ für die Schrift. Alle Notizen, Kategorien und Einstellungen werden automatisch lokal auf deinem Gerät gespeichert – auch ohne Internet.
+                  </Text>
+                </View>
+              )}
             </View>
 
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
@@ -1834,6 +1891,20 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  accordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  accordionChevron: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  accordionContent: {
+    borderTopWidth: 1,
+    marginTop: 14,
+    paddingTop: 14,
   },
   manualHeading: {
     fontSize: 15,
