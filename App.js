@@ -17,7 +17,11 @@ import {
   ImageBackground,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -88,6 +92,9 @@ const DARK_THEME = {
 };
 
 function NotizenApp() {
+  const insets = useSafeAreaInsets();
+  const bottomSafeOffset = Math.max(insets.bottom, 16);
+
   const [notes, setNotes] = useState([]);
   const [trashNotes, setTrashNotes] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -732,7 +739,10 @@ function NotizenApp() {
       <FlatList
         data={filteredNotes}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: 108 + bottomSafeOffset },
+        ]}
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Text style={styles.emptyEmoji}>📝</Text>
@@ -840,11 +850,15 @@ function NotizenApp() {
         }}
       />
 
-      {/* Floating Action Button (+) */}
+      {/* Floating Action Button (+) oberhalb der Android-Navigationsleiste */}
       <TouchableOpacity
         activeOpacity={0.9}
         onPress={() => openEditor(null)}
-        style={[styles.fab, { backgroundColor: theme.accent }]}
+        style={[
+          styles.fab,
+          { backgroundColor: theme.accent, bottom: 20 + bottomSafeOffset },
+        ]}
+        accessibilityLabel="Neue Notiz erstellen"
       >
         <Text style={[styles.fabText, { color: theme.accentText }]}>+</Text>
       </TouchableOpacity>
