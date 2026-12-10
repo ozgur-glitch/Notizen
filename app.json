@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "Notizen",
+    "slug": "notizen",
+    "owner": "ozgcetin20",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F8FAFC"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ozgcetin20.notizen"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./icon.png",
+        "backgroundColor": "#F8FAFC"
+      },
+      "package": "com.ozgcetin20.notizen"
+    },
+    "web": {
+      "favicon": "./favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "28227137-0899-4cc7-b310-0fdd58ee5f2d"
+      }
+    }
+  }
+}
