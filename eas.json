@@ -5,26 +5,17 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal",
-      "yarn": {
-        "useFrozenLockfile": false
-      }
+      "distribution": "internal"
     },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      },
-      "yarn": {
-        "useFrozenLockfile": false
       }
     },
     "production": {
       "android": {
         "buildType": "app-bundle"
-      },
-      "yarn": {
-        "useFrozenLockfile": false
       }
     }
   },
