@@ -13,6 +13,8 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
+  Clipboard,
+  ImageBackground,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -21,13 +23,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const STORAGE_KEYS = {
   NOTES: '@notizen_app_notes_v1',
   THEME: '@notizen_app_dark_mode_v1',
+  CATEGORIES: '@notizen_app_categories_v1',
 };
 
-const CATEGORIES = [
-  { id: 'all', label: 'Alle', color: '#4F46E5' },
-  { id: 'personal', label: 'Privat', color: '#0EA5E9' },
-  { id: 'work', label: 'Arbeit', color: '#10B981' },
-  { id: 'ideas', label: 'Ideen', color: '#F59E0B' },
+const CATEGORY_COLORS = [
+  '#0EA5E9',
+  '#10B981',
+  '#F59E0B',
+  '#EC4899',
+  '#8B5CF6',
+  '#14B8A6',
+  '#F97316',
 ];
 
 const LIGHT_THEME = {
@@ -62,6 +68,7 @@ const DARK_THEME = {
 
 function NotizenApp() {
   const [notes, setNotes] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [isDarkMode, setIsDarkMode] = useState(false); // Standardmäßig Hellmodus
   const [isLoading, setIsLoading] = useState(true);
 
@@ -74,7 +81,8 @@ function NotizenApp() {
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [noteTitle, setNoteTitle] = useState('');
   const [noteContent, setNoteContent] = useState('');
-  const [noteCategory, setNoteCategory] = useState('personal');
+  const [noteCategory, setNoteCategory] = useState('');
+  const [customCategoryInput, setCustomCategoryInput] = useState('');
   const [notePinned, setNotePinned] = useState(false);
 
   // Einstellungs-Modal State
@@ -82,16 +90,16 @@ function NotizenApp() {
 
   const theme = isDarkMode ? DARK_THEME : LIGHT_THEME;
 
-  // Initiales Laden aus AsyncStorage
   useEffect(() => {
     loadAppData();
   }, []);
 
   const loadAppData = async () => {
     try {
-      const [storedNotes, storedTheme] = await Promise.all([
+      const [storedNotes, storedTheme, storedCategories] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEYS.NOTES),
         AsyncStorage.getItem(STORAGE_KEYS.THEME),
+        AsyncStorage.getItem(STORAGE_KEYS.CATEGORIES),
       ]);
 
       if (storedNotes !== null) {
@@ -106,6 +114,13 @@ function NotizenApp() {
       } else {
         setIsDarkMode(false);
       }
+
+      if (storedCategories !== null) {
+        const parsedCategories = JSON.parse(storedCategories);
+        if (Array.isArray(parsedCategories)) {
+          setCategories(parsedCategories);
+        }
+      }
     } catch (error) {
       Alert.alert('Speicherfehler', 'Gespeicherte Daten konnten nicht geladen werden.');
     } finally {
@@ -113,7 +128,6 @@ function NotizenApp() {
     }
   };
 
-  // Notizen dauerhaft speichern
   const persistNotes = async (updatedNotes) => {
     setNotes(updatedNotes);
     try {
@@ -123,35 +137,98 @@ function NotizenApp() {
     }
   };
 
-  // Theme-Switch umschalten und speichern
+  const persistCategories = async (updatedCategories) => {
+    setCategories(updatedCategories);
+    try {
+      await AsyncStorage.setItem(
+        STORAGE_KEYS.CATEGORIES,
+        JSON.stringify(updatedCategories)
+      );
+    } catch (error) {
+      Alert.alert('Fehler', 'Die Kategorie konnte nicht gespeichert werden.');
+    }
+  };
+
   const handleToggleDarkMode = async (value) => {
     setIsDarkMode(value);
     try {
       await AsyncStorage.setItem(STORAGE_KEYS.THEME, JSON.stringify(value));
     } catch (error) {
-      // Stiller Fallback, UI bleibt aktualisiert
+      // UI bleibt aktualisiert
     }
   };
 
-  // Editor öffnen (Neu oder Bearbeiten)
+  // Manuell eingegebene Kategorie hinzufügen und direkt auswählen
+  const handleAddCustomCategory = async () => {
+    const trimmed = customCategoryInput.trim();
+    if (!trimmed) return;
+
+    const existing = categories.find(
+      (c) => c.label.toLowerCase() === trimmed.toLowerCase()
+    );
+
+    if (existing) {
+      setNoteCategory(existing.id);
+      setCustomCategoryInput('');
+      return;
+    }
+
+    const newId =
+      trimmed
+        .toLowerCase()
+        .replace(/[^a-z0-9äöüß]+/gi, '_')
+        .replace(/^_|_$/g, '') || `cat_${Date.now()}`;
+
+    const uniqueId = categories.some((c) => c.id === newId)
+      ? `${newId}_${Date.now()}`
+      : newId;
+
+    const color = CATEGORY_COLORS[categories.length % CATEGORY_COLORS.length];
+    const newCat = { id: uniqueId, label: trimmed, color };
+
+    await persistCategories([...categories, newCat]);
+    setNoteCategory(uniqueId);
+    setCustomCategoryInput('');
+  };
+
+  // Notiz in die Zwischenablage kopieren
+  const handleCopyNote = (title, content) => {
+    const cleanTitle = (title || '').trim();
+    const cleanContent = (content || '').trim();
+    const textToCopy =
+      cleanTitle && cleanContent
+        ? `${cleanTitle}\n\n${cleanContent}`
+        : cleanTitle || cleanContent;
+
+    if (!textToCopy) {
+      Alert.alert('Hinweis', 'Diese Notiz enthält keinen kopierbaren Text.');
+      return;
+    }
+
+    Clipboard.setString(textToCopy);
+    Alert.alert('Kopiert', 'Die Notiz wurde in die Zwischenablage kopiert.');
+  };
+
   const openEditor = (note = null) => {
+    setCustomCategoryInput('');
     if (note) {
       setEditingNoteId(note.id);
       setNoteTitle(note.title);
       setNoteContent(note.content);
-      setNoteCategory(note.category || 'personal');
+      setNoteCategory(note.category || '');
       setNotePinned(Boolean(note.pinned));
     } else {
       setEditingNoteId(null);
       setNoteTitle('');
       setNoteContent('');
-      setNoteCategory(selectedCategory === 'all' ? 'personal' : selectedCategory);
+      setNoteCategory(
+        selectedCategory !== 'all' ? selectedCategory : (categories[0]?.id ?? '')
+      );
       setNotePinned(false);
     }
     setEditorVisible(true);
   };
 
-  // Notiz speichern oder aktualisieren
   const handleSaveNote = async () => {
     const trimmedTitle = noteTitle.trim();
     const trimmedContent = noteContent.trim();
@@ -193,7 +270,6 @@ function NotizenApp() {
     setEditorVisible(false);
   };
 
-  // Notiz löschen mit Sicherheitsabfrage
   const confirmDeleteNote = (id) => {
     Alert.alert(
       'Notiz löschen',
@@ -215,7 +291,6 @@ function NotizenApp() {
     );
   };
 
-  // Anpinnen direkt in der Liste umschalten
   const togglePinStatus = async (id) => {
     const updated = notes.map((item) =>
       item.id === id ? { ...item, pinned: !item.pinned } : item
@@ -223,7 +298,10 @@ function NotizenApp() {
     await persistNotes(updated);
   };
 
-  // Gefilterte und sortierte Notizen (Angepinnte oben, dann nach Änderungsdatum)
+  const filterOptions = useMemo(() => {
+    return [{ id: 'all', label: 'Alle', color: '#4F46E5' }, ...categories];
+  }, [categories]);
+
   const filteredNotes = useMemo(() => {
     return notes
       .filter((note) => {
@@ -257,8 +335,16 @@ function NotizenApp() {
     }
   };
 
-  const getCategoryMeta = (catId) =>
-    CATEGORIES.find((c) => c.id === catId) || CATEGORIES[1];
+  const getCategoryMeta = (catId) => {
+    if (!catId) return null;
+    return (
+      categories.find((c) => c.id === catId) || {
+        id: catId,
+        label: catId,
+        color: '#64748B',
+      }
+    );
+  };
 
   if (isLoading) {
     return (
@@ -269,27 +355,21 @@ function NotizenApp() {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-      <StatusBar style={isDarkMode ? 'light' : 'dark'} />
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <StatusBar style="light" translucent backgroundColor="transparent" />
 
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <View>
-          <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Notizen</Text>
-          <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>
-            {notes.length} {notes.length === 1 ? 'Eintrag' : 'Einträge'} lokal gespeichert
-          </Text>
-        </View>
-        <TouchableOpacity
-          onPress={() => setSettingsVisible(true)}
-          style={[styles.iconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
-          accessibilityLabel="Einstellungen öffnen"
-        >
-          <Text style={styles.gearIcon}>⚙️</Text>
-        </TouchableOpacity>
-      </View>
+      {/* Vollbild-Header mit ./header.png */}
+      <ImageBackground
+        source={require('./header.png')}
+        style={styles.headerBanner}
+        resizeMode="cover"
+      >
+        <SafeAreaView edges={['top']} style={styles.headerSafeArea}>
+          <View style={styles.headerOverlayContent} />
+        </SafeAreaView>
+      </ImageBackground>
 
-      {/* Suchleiste */}
+      {/* Suchleiste + Einstellungen-Zahnrad an passender Stelle darunter */}
       <View style={styles.searchContainer}>
         <View
           style={[
@@ -311,12 +391,23 @@ function NotizenApp() {
             </TouchableOpacity>
           )}
         </View>
+
+        <TouchableOpacity
+          onPress={() => setSettingsVisible(true)}
+          style={[
+            styles.iconButton,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+          accessibilityLabel="Einstellungen öffnen"
+        >
+          <Text style={styles.gearIcon}>⚙️</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Kategorie-Filter */}
       <View style={styles.categoryBar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {CATEGORIES.map((cat) => {
+          {filterOptions.map((cat) => {
             const active = selectedCategory === cat.id;
             return (
               <TouchableOpacity
@@ -376,16 +467,18 @@ function NotizenApp() {
             >
               <View style={styles.noteCardHeader}>
                 <View style={styles.badgeRow}>
-                  <View
-                    style={[
-                      styles.categoryBadge,
-                      { backgroundColor: catMeta.color + '22' },
-                    ]}
-                  >
-                    <Text style={[styles.categoryBadgeText, { color: catMeta.color }]}>
-                      {catMeta.label}
-                    </Text>
-                  </View>
+                  {catMeta && (
+                    <View
+                      style={[
+                        styles.categoryBadge,
+                        { backgroundColor: catMeta.color + '22' },
+                      ]}
+                    >
+                      <Text style={[styles.categoryBadgeText, { color: catMeta.color }]}>
+                        {catMeta.label}
+                      </Text>
+                    </View>
+                  )}
                   {item.pinned && (
                     <View style={[styles.pinBadge, { backgroundColor: theme.pinBg }]}>
                       <Text style={[styles.pinBadgeText, { color: theme.accent }]}>
@@ -397,14 +490,23 @@ function NotizenApp() {
 
                 <View style={styles.cardActions}>
                   <TouchableOpacity
+                    onPress={() => handleCopyNote(item.title, item.content)}
+                    style={styles.miniActionBtn}
+                    accessibilityLabel="Notiz kopieren"
+                  >
+                    <Text style={{ fontSize: 15 }}>📋</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
                     onPress={() => togglePinStatus(item.id)}
                     style={styles.miniActionBtn}
+                    accessibilityLabel="Notiz anpinnen"
                   >
                     <Text style={{ fontSize: 15 }}>{item.pinned ? '📍' : '📌'}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => confirmDeleteNote(item.id)}
                     style={styles.miniActionBtn}
+                    accessibilityLabel="Notiz löschen"
                   >
                     <Text style={{ fontSize: 15 }}>🗑️</Text>
                   </TouchableOpacity>
@@ -452,7 +554,7 @@ function NotizenApp() {
       >
         <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
           <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             style={{ flex: 1 }}
           >
             <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
@@ -470,37 +572,69 @@ function NotizenApp() {
             </View>
 
             <ScrollView contentContainerStyle={styles.editorBody}>
-              {/* Kategorie im Editor */}
+              {/* Kategorie wählen */}
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Kategorie
+                Kategorie wählen
               </Text>
-              <View style={styles.editorCategories}>
-                {CATEGORIES.filter((c) => c.id !== 'all').map((cat) => {
-                  const selected = noteCategory === cat.id;
-                  return (
-                    <TouchableOpacity
-                      key={cat.id}
-                      onPress={() => setNoteCategory(cat.id)}
-                      style={[
-                        styles.categoryChip,
-                        {
-                          backgroundColor: selected ? cat.color : theme.surface,
-                          borderColor: selected ? cat.color : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: selected ? '#FFFFFF' : theme.textSecondary,
-                          fontWeight: '600',
-                          fontSize: 13,
-                        }}
+              {categories.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.editorCategoriesScroll}
+                >
+                  {categories.map((cat) => {
+                    const selected = noteCategory === cat.id;
+                    return (
+                      <TouchableOpacity
+                        key={cat.id}
+                        onPress={() => setNoteCategory(selected ? '' : cat.id)}
+                        style={[
+                          styles.categoryChip,
+                          {
+                            backgroundColor: selected ? cat.color : theme.surface,
+                            borderColor: selected ? cat.color : theme.border,
+                          },
+                        ]}
                       >
-                        {cat.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                        <Text
+                          style={{
+                            color: selected ? '#FFFFFF' : theme.textSecondary,
+                            fontWeight: '600',
+                            fontSize: 13,
+                          }}
+                        >
+                          {cat.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+
+              {/* Neue Kategorie manuell eingeben */}
+              <View style={styles.customCategoryRow}>
+                <TextInput
+                  value={customCategoryInput}
+                  onChangeText={setCustomCategoryInput}
+                  placeholder="Neue Kategorie eingeben..."
+                  placeholderTextColor={theme.textMuted}
+                  onSubmitEditing={handleAddCustomCategory}
+                  returnKeyType="done"
+                  style={[
+                    styles.customCategoryInput,
+                    {
+                      color: theme.textPrimary,
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  onPress={handleAddCustomCategory}
+                  style={[styles.addCategoryBtn, { backgroundColor: theme.accent }]}
+                >
+                  <Text style={styles.addCategoryBtnText}>+ Anlegen</Text>
+                </TouchableOpacity>
               </View>
 
               {/* Anpinnen Option */}
@@ -553,6 +687,19 @@ function NotizenApp() {
                 ]}
               />
 
+              {/* Notiz kopieren Button im Editor */}
+              <TouchableOpacity
+                onPress={() => handleCopyNote(noteTitle, noteContent)}
+                style={[
+                  styles.copyFullBtn,
+                  { backgroundColor: theme.surface, borderColor: theme.accent },
+                ]}
+              >
+                <Text style={[styles.copyFullBtnText, { color: theme.accent }]}>
+                  📋 Notiz in Zwischenablage kopieren
+                </Text>
+              </TouchableOpacity>
+
               {editingNoteId && (
                 <TouchableOpacity
                   onPress={() => confirmDeleteNote(editingNoteId)}
@@ -586,7 +733,6 @@ function NotizenApp() {
           </View>
 
           <ScrollView contentContainerStyle={styles.settingsBody}>
-            {/* Sektion 1: Erscheinungsbild */}
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
               DARSTELLUNG
             </Text>
@@ -614,7 +760,6 @@ function NotizenApp() {
               </View>
             </View>
 
-            {/* Sektion 2: Integriertes Benutzerhandbuch */}
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
               BENUTZERHANDBUCH
             </Text>
@@ -625,28 +770,27 @@ function NotizenApp() {
               ]}
             >
               <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                1. Notizen erstellen & bearbeiten
+                1. Notizen erstellen, kopieren & bearbeiten
               </Text>
               <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                Tippe auf das „+“-Symbol unten rechts, um eine neue Notiz anzulegen. Wähle eine passende Kategorie (Privat, Arbeit, Ideen) und speichere oben rechts. Zum Bearbeiten tippe einfach auf eine bestehende Karte.
+                Tippe auf das „+“-Symbol unten rechts, um eine neue Notiz anzulegen. Mit „📋“ kopierst du eine Notiz direkt in die Zwischenablage. Zum Bearbeiten tippe einfach auf eine bestehende Karte.
               </Text>
 
               <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                2. Anpinnen, Suchen & Filtern
+                2. Eigene Kategorien, Anpinnen & Filtern
               </Text>
               <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                Über das Pin-Symbol (📌) heftest du wichtige Notizen dauerhaft an den Anfang der Liste. Nutze die Suchleiste oder die Kategorie-Buttons, um Einträge schnell wiederzufinden.
+                Im Editor kannst du eigene Kategorien manuell eingeben und mit „+ Anlegen“ speichern. Über „📌“ heftest du wichtige Notizen nach oben, über Suche und Kategorie-Chips filterst du gezielt.
               </Text>
 
               <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
                 3. Lokale Datenspeicherung
               </Text>
               <Text style={[styles.manualText, { color: theme.textSecondary, marginBottom: 0 }]}>
-                Alle Notizen sowie deine Design-Auswahl werden automatisch und offline über AsyncStorage auf deinem Gerät gespeichert und bleiben nach dem Schließen der App erhalten.
+                Alle Notizen, Kategorien sowie deine Design-Auswahl werden automatisch und offline über AsyncStorage auf deinem Gerät gespeichert und bleiben nach dem Schließen der App erhalten.
               </Text>
             </View>
 
-            {/* Sektion 3: Entwicklerinformationen */}
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
               ENTWICKLERINFORMATIONEN
             </Text>
@@ -656,11 +800,6 @@ function NotizenApp() {
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
-              <View style={styles.devRow}>
-                <Text style={[styles.devLabel, { color: theme.textSecondary }]}>App-Name</Text>
-                <Text style={[styles.devValue, { color: theme.textPrimary }]}>Notizen (v1.0.0)</Text>
-              </View>
-              <View style={[styles.divider, { backgroundColor: theme.border }]} />
               <View style={styles.devRow}>
                 <Text style={[styles.devLabel, { color: theme.textSecondary }]}>Entwickler</Text>
                 <Text style={[styles.devValue, { color: theme.textPrimary }]}>Özgür Cetin</Text>
@@ -676,7 +815,7 @@ function NotizenApp() {
           </ScrollView>
         </SafeAreaView>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -697,39 +836,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
+  headerBanner: {
+    width: '100%',
+    height: 128,
   },
-  headerTitle: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.5,
+  headerSafeArea: {
+    flex: 1,
   },
-  headerSubtitle: {
-    fontSize: 13,
-    marginTop: 2,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  gearIcon: {
-    fontSize: 20,
+  headerOverlayContent: {
+    flex: 1,
   },
   searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     paddingHorizontal: 20,
     paddingTop: 14,
   },
   searchBox: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 12,
@@ -748,6 +873,17 @@ const styles = StyleSheet.create({
   clearText: {
     fontSize: 16,
     paddingLeft: 8,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  gearIcon: {
+    fontSize: 20,
   },
   categoryBar: {
     paddingHorizontal: 20,
@@ -890,15 +1026,41 @@ const styles = StyleSheet.create({
   },
   editorBody: {
     padding: 20,
+    paddingBottom: 40,
   },
   fieldLabel: {
     fontSize: 13,
     fontWeight: '600',
     marginBottom: 8,
   },
-  editorCategories: {
+  editorCategoriesScroll: {
+    marginBottom: 12,
+  },
+  customCategoryRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginBottom: 16,
+  },
+  customCategoryInput: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 14,
+  },
+  addCategoryBtn: {
+    height: 42,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  addCategoryBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 13,
   },
   pinToggleRow: {
     flexDirection: 'row',
@@ -930,8 +1092,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    minHeight: 220,
-    marginBottom: 20,
+    minHeight: 200,
+    marginBottom: 14,
+  },
+  copyFullBtn: {
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  copyFullBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
   },
   deleteFullBtn: {
     borderWidth: 1,
