@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
@@ -99,30 +98,26 @@ function NotizenApp() {
   const [notes, setNotes] = useState([]);
   const [trashNotes, setTrashNotes] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [isDarkMode, setIsDarkMode] = useState(false); // Standardmäßig Hellmodus
+  const [isDarkMode, setIsDarkMode] = useState(false);
   const [fontScaleId, setFontScaleId] = useState('medium');
   const [sortBy, setSortBy] = useState('updatedAt');
   const [isLoading, setIsLoading] = useState(true);
 
-  // Filter & Suche
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
 
-  // Editor-Modal State
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [noteTitle, setNoteTitle] = useState('');
   const [noteContent, setNoteContent] = useState('');
   const [noteCategory, setNoteCategory] = useState('');
-  const [customCategoryInput, setCustomCategoryInput] = useState('');
   const [notePinned, setNotePinned] = useState(false);
 
-  // Papierkorb-Modal State
   const [trashVisible, setTrashVisible] = useState(false);
 
-  // Einstellungs-Modal State, aufklappbares Handbuch & Kategorie-Verwaltung
   const [settingsVisible, setSettingsVisible] = useState(false);
-  const [manualExpanded, setManualExpanded] = useState(false); // Normalzustand: zusammengeklappt
+  const [manualExpanded, setManualExpanded] = useState(false);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
   const [editingCategoryId, setEditingCategoryId] = useState(null);
   const [editingCategoryName, setEditingCategoryName] = useState('');
 
@@ -252,10 +247,12 @@ function NotizenApp() {
     }
   };
 
-  // Manuell eingegebene Kategorie hinzufügen und direkt auswählen
-  const handleAddCustomCategory = async () => {
-    const trimmed = customCategoryInput.trim();
-    if (!trimmed) return;
+  const handleAddCategory = async () => {
+    const trimmed = newCategoryInput.trim();
+    if (!trimmed) {
+      Alert.alert('Name fehlt', 'Bitte gib einen Namen für die neue Kategorie ein.');
+      return;
+    }
 
     const existing = categories.find(
       (c) => c.label.toLowerCase() === trimmed.toLowerCase()
@@ -263,7 +260,8 @@ function NotizenApp() {
 
     if (existing) {
       setNoteCategory(existing.id);
-      setCustomCategoryInput('');
+      setNewCategoryInput('');
+      Alert.alert('Hinweis', `Die Kategorie „${existing.label}“ existiert bereits.`);
       return;
     }
 
@@ -282,7 +280,7 @@ function NotizenApp() {
 
     await persistCategories([...categories, newCat]);
     setNoteCategory(uniqueId);
-    setCustomCategoryInput('');
+    setNewCategoryInput('');
   };
 
   const startRenameCategory = (cat) => {
@@ -350,7 +348,6 @@ function NotizenApp() {
     );
   };
 
-  // Notiz in die Zwischenablage kopieren
   const handleCopyNote = (title, content) => {
     const cleanTitle = (title || '').trim();
     const cleanContent = (content || '').trim();
@@ -369,7 +366,6 @@ function NotizenApp() {
   };
 
   const openEditor = (note = null) => {
-    setCustomCategoryInput('');
     if (note) {
       setEditingNoteId(note.id);
       setNoteTitle(note.title);
@@ -429,7 +425,6 @@ function NotizenApp() {
     setEditorVisible(false);
   };
 
-  // Notiz in den Papierkorb verschieben
   const confirmMoveToTrash = (id) => {
     const target = notes.find((item) => item.id === id);
     if (!target) return;
@@ -605,7 +600,6 @@ function NotizenApp() {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar style="light" translucent backgroundColor="transparent" />
 
-      {/* Vollbild-Header mit ./header.png und sanftem Übergang zur Listenfläche */}
       <ImageBackground
         source={require('./header.png')}
         style={styles.headerBanner}
@@ -620,7 +614,6 @@ function NotizenApp() {
         </LinearGradient>
       </ImageBackground>
 
-      {/* Suchleiste + Papierkorb + Einstellungen */}
       <View style={styles.searchContainer}>
         <View
           style={[
@@ -674,7 +667,6 @@ function NotizenApp() {
         </TouchableOpacity>
       </View>
 
-      {/* Kategorie-Filter */}
       <View style={styles.categoryBar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           {filterOptions.map((cat) => {
@@ -705,7 +697,6 @@ function NotizenApp() {
         </ScrollView>
       </View>
 
-      {/* Sortierleiste */}
       <View style={styles.sortBar}>
         <Text style={[styles.sortLabel, { color: theme.textMuted }]}>Sortieren:</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -737,7 +728,6 @@ function NotizenApp() {
         </ScrollView>
       </View>
 
-      {/* Notizen-Liste */}
       <FlatList
         data={filteredNotes}
         keyExtractor={(item) => item.id}
@@ -852,7 +842,6 @@ function NotizenApp() {
         }}
       />
 
-      {/* Floating Action Button (+) oberhalb der Android-Navigationsleiste */}
       <TouchableOpacity
         activeOpacity={0.9}
         onPress={() => openEditor(null)}
@@ -865,7 +854,6 @@ function NotizenApp() {
         <Text style={[styles.fabText, { color: theme.accentText }]}>+</Text>
       </TouchableOpacity>
 
-      {/* MODAL 1: NOTIZ EDITOR */}
       <Modal
         visible={editorVisible}
         animationType="slide"
@@ -891,11 +879,10 @@ function NotizenApp() {
             </View>
 
             <ScrollView contentContainerStyle={styles.editorBody}>
-              {/* Kategorie wählen */}
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Kategorie wählen
+                Kategorie wählen (neue Kategorien unter Einstellungen → Kategorien verwalten)
               </Text>
-              {categories.length > 0 && (
+              {categories.length > 0 ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -928,37 +915,12 @@ function NotizenApp() {
                     );
                   })}
                 </ScrollView>
+              ) : (
+                <Text style={[styles.emptyCatHint, { color: theme.textMuted }]}>
+                  Noch keine Kategorien vorhanden. Lege sie unter Einstellungen → Kategorien verwalten an.
+                </Text>
               )}
 
-              {/* Neue Kategorie manuell eingeben */}
-              <View style={styles.customCategoryRow}>
-                <TextInput
-                  value={customCategoryInput}
-                  onChangeText={setCustomCategoryInput}
-                  placeholder="Neue Kategorie eingeben..."
-                  placeholderTextColor={theme.textMuted}
-                  onSubmitEditing={handleAddCustomCategory}
-                  returnKeyType="done"
-                  style={[
-                    styles.customCategoryInput,
-                    {
-                      color: theme.textPrimary,
-                      backgroundColor: theme.surface,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                />
-                <TouchableOpacity
-                  onPress={handleAddCustomCategory}
-                  style={[styles.addCategoryBtn, { backgroundColor: theme.accent }]}
-                >
-                  <Text style={[styles.addCategoryBtnText, { color: theme.accentText }]}>
-                    + Anlegen
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Anpinnen Option */}
               <View
                 style={[
                   styles.pinToggleRow,
@@ -1011,7 +973,6 @@ function NotizenApp() {
                 ]}
               />
 
-              {/* Notiz kopieren Button im Editor */}
               <TouchableOpacity
                 onPress={() => handleCopyNote(noteTitle, noteContent)}
                 style={[
@@ -1039,7 +1000,6 @@ function NotizenApp() {
         </SafeAreaView>
       </Modal>
 
-      {/* MODAL 2: PAPIERKORB */}
       <Modal
         visible={trashVisible}
         animationType="slide"
@@ -1143,7 +1103,6 @@ function NotizenApp() {
         </SafeAreaView>
       </Modal>
 
-      {/* MODAL 3: EINSTELLUNGEN, KATEGORIEN, AUFKLAPPBARES HANDBUCH & ENTWICKLERINFO */}
       <Modal
         visible={settingsVisible}
         animationType="slide"
@@ -1244,9 +1203,36 @@ function NotizenApp() {
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
+              <View style={styles.customCategoryRow}>
+                <TextInput
+                  value={newCategoryInput}
+                  onChangeText={setNewCategoryInput}
+                  placeholder="Neue Kategorie eingeben..."
+                  placeholderTextColor={theme.textMuted}
+                  onSubmitEditing={handleAddCategory}
+                  returnKeyType="done"
+                  style={[
+                    styles.customCategoryInput,
+                    {
+                      color: theme.textPrimary,
+                      backgroundColor: theme.surfaceSecondary,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  onPress={handleAddCategory}
+                  style={[styles.addCategoryBtn, { backgroundColor: theme.accent }]}
+                >
+                  <Text style={[styles.addCategoryBtnText, { color: theme.accentText }]}>
+                    + Anlegen
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               {categories.length === 0 ? (
                 <Text style={[styles.settingDesc, { color: theme.textSecondary }]}>
-                  Noch keine eigenen Kategorien angelegt. Du kannst im Notiz-Editor jederzeit neue Kategorien erstellen.
+                  Noch keine eigenen Kategorien angelegt. Gib oben einen Namen ein und tippe auf „+ Anlegen“.
                 </Text>
               ) : (
                 categories.map((cat, idx) => {
@@ -1335,7 +1321,7 @@ function NotizenApp() {
 
             {/* Aufklappbares Benutzerhandbuch (standardmäßig zusammengeklappt) */}
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
-              HILFE & ANLEITUNG
+              BENUTZERHANDBUCH
             </Text>
             <View
               style={[
@@ -1352,12 +1338,12 @@ function NotizenApp() {
               >
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={[styles.settingTitle, { color: theme.textPrimary, marginBottom: 2 }]}>
-                    Benutzerhandbuch für Einsteiger
+                    Benutzerhandbuch
                   </Text>
                   <Text style={[styles.settingDesc, { color: theme.textMuted }]}>
                     {manualExpanded
-                      ? 'Tippe hier, um die Anleitung wieder einzuklappen.'
-                      : 'Tippe hier zum Aufklappen – alle Funktionen einfach erklärt.'}
+                      ? 'Tippe hier, um das Benutzerhandbuch einzuklappen.'
+                      : 'Tippe hier zum Aufklappen.'}
                   </Text>
                 </View>
                 <Text style={[styles.accordionChevron, { color: theme.accent }]}>
@@ -1371,14 +1357,14 @@ function NotizenApp() {
                     1. Neue Notiz anlegen & speichern
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                    Tippe unten rechts auf den blauen/türkisen „+“-Knopf. Gib einen Titel und/oder Text ein und tippe oben rechts auf „Speichern“.
+                    Tippe unten rechts auf den „+“-Knopf. Gib einen Titel und/oder Text ein und tippe oben rechts auf „Speichern“.
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
                     2. Notiz ansehen, bearbeiten & kopieren
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                    Tippe auf eine Notizkarte, um sie zu öffnen und zu bearbeiten. Mit dem Kopier-Symbol („📋“) auf der Karte oder im Editor kopierst du Titel und Text sofort in die Zwischenablage (z. B. zum Einfügen in andere Apps).
+                    Tippe auf eine Notizkarte, um sie zu öffnen und zu bearbeiten. Mit dem Kopier-Symbol („📋“) auf der Karte oder im Editor kopierst du Titel und Text sofort in die Zwischenablage.
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
@@ -1392,7 +1378,7 @@ function NotizenApp() {
                     4. Eigene Kategorien anlegen & verwalten
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                    Im Editor kannst du unter „Neue Kategorie eingeben...“ einen eigenen Namen tippen und auf „+ Anlegen“ drücken. Oben im Hauptbildschirm filterst du damit gezielt; in den Einstellungen kannst du Kategorien umbenennen oder löschen.
+                    Öffne die Einstellungen („⚙️“) und lege unter „Kategorien verwalten“ neue Kategorien mit „+ Anlegen“ an, benenne sie um oder lösche sie. Im Notiz-Editor wählst du aus vorhandenen Kategorien aus, und auf dem Startbildschirm filterst du danach.
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
@@ -1720,13 +1706,18 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   editorCategoriesScroll: {
-    marginBottom: 12,
+    marginBottom: 16,
+  },
+  emptyCatHint: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 16,
   },
   customCategoryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   customCategoryInput: {
     flex: 1,
