@@ -18,13 +18,32 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const STORAGE_KEYS = {
   NOTES: '@notizen_app_notes_v1',
+  TRASH: '@notizen_app_trash_v1',
   THEME: '@notizen_app_dark_mode_v1',
   CATEGORIES: '@notizen_app_categories_v1',
+  FONT_SIZE: '@notizen_app_font_size_v1',
 };
+
+const TRASH_RETENTION_DAYS = 7;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+const FONT_SCALE_OPTIONS = [
+  { id: 'small', label: 'Klein', bodySize: 13, titleSize: 16, editorBody: 14.5 },
+  { id: 'medium', label: 'Mittel', bodySize: 14.5, titleSize: 17.5, editorBody: 16 },
+  { id: 'large', label: 'Groß', bodySize: 16.5, titleSize: 19.5, editorBody: 18 },
+];
+
+const SORT_OPTIONS = [
+  { id: 'updatedAt', label: 'Bearbeitet' },
+  { id: 'createdAt', label: 'Erstellt' },
+  { id: 'titleAsc', label: 'A–Z' },
+  { id: 'titleDesc', label: 'Z–A' },
+];
 
 const CATEGORY_COLORS = [
   '#0EA5E9',
@@ -45,10 +64,11 @@ const LIGHT_THEME = {
   textSecondary: '#475569',
   textMuted: '#94A3B8',
   border: '#E2E8F0',
-  accent: '#4F46E5',
+  accent: '#2563EB',
   accentText: '#FFFFFF',
   danger: '#EF4444',
-  pinBg: '#EEF2FF',
+  pinBg: '#EFF6FF',
+  headerFade: ['rgba(12, 46, 62, 0)', 'rgba(12, 46, 62, 0.35)', '#F8FAFC'],
 };
 
 const DARK_THEME = {
@@ -60,16 +80,20 @@ const DARK_THEME = {
   textSecondary: '#CBD5E1',
   textMuted: '#64748B',
   border: '#334155',
-  accent: '#6366F1',
-  accentText: '#FFFFFF',
+  accent: '#14B8A6',
+  accentText: '#0B1120',
   danger: '#F87171',
-  pinBg: '#312E81',
+  pinBg: '#134E4A',
+  headerFade: ['rgba(12, 46, 62, 0)', 'rgba(11, 29, 43, 0.65)', '#0B1120'],
 };
 
 function NotizenApp() {
   const [notes, setNotes] = useState([]);
+  const [trashNotes, setTrashNotes] = useState([]);
   const [categories, setCategories] = useState([]);
   const [isDarkMode, setIsDarkMode] = useState(false); // Standardmäßig Hellmodus
+  const [fontScaleId, setFontScaleId] = useState('medium');
+  const [sortBy, setSortBy] = useState('updatedAt');
   const [isLoading, setIsLoading] = useState(true);
 
   // Filter & Suche
@@ -85,27 +109,64 @@ function NotizenApp() {
   const [customCategoryInput, setCustomCategoryInput] = useState('');
   const [notePinned, setNotePinned] = useState(false);
 
-  // Einstellungs-Modal State
+  // Papierkorb-Modal State
+  const [trashVisible, setTrashVisible] = useState(false);
+
+  // Einstellungs-Modal State & Kategorie-Verwaltung
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [editingCategoryId, setEditingCategoryId] = useState(null);
+  const [editingCategoryName, setEditingCategoryName] = useState('');
 
   const theme = isDarkMode ? DARK_THEME : LIGHT_THEME;
+  const fontScale =
+    FONT_SCALE_OPTIONS.find((f) => f.id === fontScaleId) || FONT_SCALE_OPTIONS[1];
 
   useEffect(() => {
     loadAppData();
   }, []);
 
+  const pruneExpiredTrash = (items) => {
+    const cutoff = Date.now() - TRASH_RETENTION_MS;
+    return items.filter((item) => {
+      const deletedTime = new Date(item.deletedAt || 0).getTime();
+      return !Number.isFinite(deletedTime) || deletedTime >= cutoff;
+    });
+  };
+
   const loadAppData = async () => {
     try {
-      const [storedNotes, storedTheme, storedCategories] = await Promise.all([
+      const [
+        storedNotes,
+        storedTrash,
+        storedTheme,
+        storedCategories,
+        storedFontSize,
+      ] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEYS.NOTES),
+        AsyncStorage.getItem(STORAGE_KEYS.TRASH),
         AsyncStorage.getItem(STORAGE_KEYS.THEME),
         AsyncStorage.getItem(STORAGE_KEYS.CATEGORIES),
+        AsyncStorage.getItem(STORAGE_KEYS.FONT_SIZE),
       ]);
 
       if (storedNotes !== null) {
         const parsedNotes = JSON.parse(storedNotes);
         if (Array.isArray(parsedNotes)) {
           setNotes(parsedNotes);
+        }
+      }
+
+      if (storedTrash !== null) {
+        const parsedTrash = JSON.parse(storedTrash);
+        if (Array.isArray(parsedTrash)) {
+          const validTrash = pruneExpiredTrash(parsedTrash);
+          setTrashNotes(validTrash);
+          if (validTrash.length !== parsedTrash.length) {
+            await AsyncStorage.setItem(
+              STORAGE_KEYS.TRASH,
+              JSON.stringify(validTrash)
+            );
+          }
         }
       }
 
@@ -121,6 +182,12 @@ function NotizenApp() {
           setCategories(parsedCategories);
         }
       }
+
+      if (storedFontSize !== null && typeof storedFontSize === 'string') {
+        if (FONT_SCALE_OPTIONS.some((opt) => opt.id === storedFontSize)) {
+          setFontScaleId(storedFontSize);
+        }
+      }
     } catch (error) {
       Alert.alert('Speicherfehler', 'Gespeicherte Daten konnten nicht geladen werden.');
     } finally {
@@ -134,6 +201,15 @@ function NotizenApp() {
       await AsyncStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(updatedNotes));
     } catch (error) {
       Alert.alert('Fehler', 'Die Notiz konnte nicht dauerhaft gespeichert werden.');
+    }
+  };
+
+  const persistTrash = async (updatedTrash) => {
+    setTrashNotes(updatedTrash);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.TRASH, JSON.stringify(updatedTrash));
+    } catch (error) {
+      Alert.alert('Fehler', 'Der Papierkorb konnte nicht aktualisiert werden.');
     }
   };
 
@@ -153,6 +229,15 @@ function NotizenApp() {
     setIsDarkMode(value);
     try {
       await AsyncStorage.setItem(STORAGE_KEYS.THEME, JSON.stringify(value));
+    } catch (error) {
+      // UI bleibt aktualisiert
+    }
+  };
+
+  const handleSelectFontScale = async (scaleId) => {
+    setFontScaleId(scaleId);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.FONT_SIZE, scaleId);
     } catch (error) {
       // UI bleibt aktualisiert
     }
@@ -189,6 +274,71 @@ function NotizenApp() {
     await persistCategories([...categories, newCat]);
     setNoteCategory(uniqueId);
     setCustomCategoryInput('');
+  };
+
+  const startRenameCategory = (cat) => {
+    setEditingCategoryId(cat.id);
+    setEditingCategoryName(cat.label);
+  };
+
+  const handleSaveCategoryRename = async () => {
+    if (!editingCategoryId) return;
+    const trimmed = editingCategoryName.trim();
+    if (!trimmed) {
+      Alert.alert('Ungültiger Name', 'Bitte gib einen Kategorienamen ein.');
+      return;
+    }
+
+    const duplicate = categories.find(
+      (c) =>
+        c.id !== editingCategoryId &&
+        c.label.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      Alert.alert('Bereits vorhanden', 'Eine Kategorie mit diesem Namen existiert bereits.');
+      return;
+    }
+
+    const updated = categories.map((c) =>
+      c.id === editingCategoryId ? { ...c, label: trimmed } : c
+    );
+    await persistCategories(updated);
+    setEditingCategoryId(null);
+    setEditingCategoryName('');
+  };
+
+  const confirmDeleteCategory = (cat) => {
+    Alert.alert(
+      'Kategorie löschen',
+      `Möchtest du die Kategorie „${cat.label}“ löschen? Zugehörige Notizen bleiben erhalten.`,
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        {
+          text: 'Löschen',
+          style: 'destructive',
+          onPress: async () => {
+            const updatedCategories = categories.filter((c) => c.id !== cat.id);
+            await persistCategories(updatedCategories);
+
+            if (selectedCategory === cat.id) {
+              setSelectedCategory('all');
+            }
+            if (noteCategory === cat.id) {
+              setNoteCategory('');
+            }
+            if (editingCategoryId === cat.id) {
+              setEditingCategoryId(null);
+              setEditingCategoryName('');
+            }
+
+            const cleanedNotes = notes.map((n) =>
+              n.category === cat.id ? { ...n, category: '' } : n
+            );
+            await persistNotes(cleanedNotes);
+          },
+        },
+      ]
+    );
   };
 
   // Notiz in die Zwischenablage kopieren
@@ -270,21 +420,86 @@ function NotizenApp() {
     setEditorVisible(false);
   };
 
-  const confirmDeleteNote = (id) => {
+  // Notiz in den Papierkorb verschieben
+  const confirmMoveToTrash = (id) => {
+    const target = notes.find((item) => item.id === id);
+    if (!target) return;
+
     Alert.alert(
-      'Notiz löschen',
-      'Möchtest du diese Notiz wirklich unwiderruflich löschen?',
+      'In den Papierkorb verschieben',
+      `Die Notiz wird für ${TRASH_RETENTION_DAYS} Tage im Papierkorb aufbewahrt und kann dort wiederhergestellt werden.`,
       [
         { text: 'Abbrechen', style: 'cancel' },
         {
-          text: 'Löschen',
+          text: 'Papierkorb',
           style: 'destructive',
           onPress: async () => {
-            const filtered = notes.filter((item) => item.id !== id);
-            await persistNotes(filtered);
+            const remainingNotes = notes.filter((item) => item.id !== id);
+            const trashedItem = {
+              ...target,
+              pinned: false,
+              deletedAt: new Date().toISOString(),
+            };
+            const updatedTrash = pruneExpiredTrash([trashedItem, ...trashNotes]);
+
+            await Promise.all([
+              persistNotes(remainingNotes),
+              persistTrash(updatedTrash),
+            ]);
+
             if (editingNoteId === id) {
               setEditorVisible(false);
             }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleRestoreFromTrash = async (trashId) => {
+    const item = trashNotes.find((t) => t.id === trashId);
+    if (!item) return;
+
+    const { deletedAt, ...restoredNote } = item;
+    const updatedTrash = trashNotes.filter((t) => t.id !== trashId);
+    const updatedNotes = [
+      { ...restoredNote, updatedAt: new Date().toISOString() },
+      ...notes,
+    ];
+
+    await Promise.all([persistNotes(updatedNotes), persistTrash(updatedTrash)]);
+  };
+
+  const confirmPermanentDelete = (trashId) => {
+    Alert.alert(
+      'Endgültig löschen',
+      'Diese Notiz wird unwiderruflich aus dem Papierkorb entfernt.',
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        {
+          text: 'Endgültig löschen',
+          style: 'destructive',
+          onPress: async () => {
+            const updatedTrash = trashNotes.filter((t) => t.id !== trashId);
+            await persistTrash(updatedTrash);
+          },
+        },
+      ]
+    );
+  };
+
+  const confirmEmptyTrash = () => {
+    if (trashNotes.length === 0) return;
+    Alert.alert(
+      'Papierkorb leeren',
+      'Alle Notizen im Papierkorb werden unwiderruflich gelöscht.',
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        {
+          text: 'Leeren',
+          style: 'destructive',
+          onPress: async () => {
+            await persistTrash([]);
           },
         },
       ]
@@ -299,8 +514,8 @@ function NotizenApp() {
   };
 
   const filterOptions = useMemo(() => {
-    return [{ id: 'all', label: 'Alle', color: '#4F46E5' }, ...categories];
-  }, [categories]);
+    return [{ id: 'all', label: 'Alle', color: theme.accent }, ...categories];
+  }, [categories, theme.accent]);
 
   const filteredNotes = useMemo(() => {
     return notes
@@ -316,9 +531,25 @@ function NotizenApp() {
       })
       .sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return new Date(b.updatedAt) - new Date(a.updatedAt);
+
+        if (sortBy === 'titleAsc') {
+          return a.title.localeCompare(b.title, 'de', { sensitivity: 'base' });
+        }
+        if (sortBy === 'titleDesc') {
+          return b.title.localeCompare(a.title, 'de', { sensitivity: 'base' });
+        }
+        if (sortBy === 'createdAt') {
+          return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+        }
+        return new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0);
       });
-  }, [notes, selectedCategory, searchQuery]);
+  }, [notes, selectedCategory, searchQuery, sortBy]);
+
+  const activeTrashNotes = useMemo(() => {
+    return pruneExpiredTrash(trashNotes).sort(
+      (a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0)
+    );
+  }, [trashNotes]);
 
   const formatDate = (isoString) => {
     try {
@@ -333,6 +564,13 @@ function NotizenApp() {
     } catch {
       return '';
     }
+  };
+
+  const getDaysRemainingInTrash = (deletedAt) => {
+    const deletedTime = new Date(deletedAt || 0).getTime();
+    if (!Number.isFinite(deletedTime)) return TRASH_RETENTION_DAYS;
+    const remainingMs = deletedTime + TRASH_RETENTION_MS - Date.now();
+    return Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
   };
 
   const getCategoryMeta = (catId) => {
@@ -358,18 +596,22 @@ function NotizenApp() {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar style="light" translucent backgroundColor="transparent" />
 
-      {/* Vollbild-Header mit ./header.png */}
+      {/* Vollbild-Header mit ./header.png und sanftem Übergang zur Listenfläche */}
       <ImageBackground
         source={require('./header.png')}
         style={styles.headerBanner}
         resizeMode="cover"
       >
-        <SafeAreaView edges={['top']} style={styles.headerSafeArea}>
-          <View style={styles.headerOverlayContent} />
-        </SafeAreaView>
+        <LinearGradient
+          colors={theme.headerFade}
+          locations={[0, 0.58, 1]}
+          style={styles.headerGradient}
+        >
+          <SafeAreaView edges={['top']} style={styles.headerSafeArea} />
+        </LinearGradient>
       </ImageBackground>
 
-      {/* Suchleiste + Einstellungen-Zahnrad an passender Stelle darunter */}
+      {/* Suchleiste + Papierkorb + Einstellungen */}
       <View style={styles.searchContainer}>
         <View
           style={[
@@ -383,7 +625,10 @@ function NotizenApp() {
             onChangeText={setSearchQuery}
             placeholder="Notizen durchsuchen..."
             placeholderTextColor={theme.textMuted}
-            style={[styles.searchInput, { color: theme.textPrimary }]}
+            style={[
+              styles.searchInput,
+              { color: theme.textPrimary, fontSize: fontScale.bodySize },
+            ]}
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity onPress={() => setSearchQuery('')}>
@@ -391,6 +636,22 @@ function NotizenApp() {
             </TouchableOpacity>
           )}
         </View>
+
+        <TouchableOpacity
+          onPress={() => setTrashVisible(true)}
+          style={[
+            styles.iconButton,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+          accessibilityLabel="Papierkorb öffnen"
+        >
+          <Text style={styles.gearIcon}>🗂️</Text>
+          {activeTrashNotes.length > 0 && (
+            <View style={[styles.badgeCount, { backgroundColor: theme.danger }]}>
+              <Text style={styles.badgeCountText}>{activeTrashNotes.length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
 
         <TouchableOpacity
           onPress={() => setSettingsVisible(true)}
@@ -424,10 +685,42 @@ function NotizenApp() {
                 <Text
                   style={[
                     styles.categoryChipText,
-                    { color: active ? '#FFFFFF' : theme.textSecondary },
+                    { color: active ? theme.accentText : theme.textSecondary },
                   ]}
                 >
                   {cat.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Sortierleiste */}
+      <View style={styles.sortBar}>
+        <Text style={[styles.sortLabel, { color: theme.textMuted }]}>Sortieren:</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          {SORT_OPTIONS.map((opt) => {
+            const active = sortBy === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                onPress={() => setSortBy(opt.id)}
+                style={[
+                  styles.sortChip,
+                  {
+                    backgroundColor: active ? theme.surface : 'transparent',
+                    borderColor: active ? theme.accent : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sortChipText,
+                    { color: active ? theme.accent : theme.textSecondary },
+                  ]}
+                >
+                  {opt.label}
                 </Text>
               </TouchableOpacity>
             );
@@ -504,9 +797,9 @@ function NotizenApp() {
                     <Text style={{ fontSize: 15 }}>{item.pinned ? '📍' : '📌'}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => confirmDeleteNote(item.id)}
+                    onPress={() => confirmMoveToTrash(item.id)}
                     style={styles.miniActionBtn}
-                    accessibilityLabel="Notiz löschen"
+                    accessibilityLabel="Notiz in Papierkorb verschieben"
                   >
                     <Text style={{ fontSize: 15 }}>🗑️</Text>
                   </TouchableOpacity>
@@ -515,7 +808,10 @@ function NotizenApp() {
 
               <Text
                 numberOfLines={1}
-                style={[styles.noteTitle, { color: theme.textPrimary }]}
+                style={[
+                  styles.noteTitle,
+                  { color: theme.textPrimary, fontSize: fontScale.titleSize },
+                ]}
               >
                 {item.title}
               </Text>
@@ -523,7 +819,14 @@ function NotizenApp() {
               {item.content ? (
                 <Text
                   numberOfLines={3}
-                  style={[styles.notePreview, { color: theme.textSecondary }]}
+                  style={[
+                    styles.notePreview,
+                    {
+                      color: theme.textSecondary,
+                      fontSize: fontScale.bodySize,
+                      lineHeight: Math.round(fontScale.bodySize * 1.4),
+                    },
+                  ]}
                 >
                   {item.content}
                 </Text>
@@ -543,7 +846,7 @@ function NotizenApp() {
         onPress={() => openEditor(null)}
         style={[styles.fab, { backgroundColor: theme.accent }]}
       >
-        <Text style={styles.fabText}>+</Text>
+        <Text style={[styles.fabText, { color: theme.accentText }]}>+</Text>
       </TouchableOpacity>
 
       {/* MODAL 1: NOTIZ EDITOR */}
@@ -598,7 +901,7 @@ function NotizenApp() {
                       >
                         <Text
                           style={{
-                            color: selected ? '#FFFFFF' : theme.textSecondary,
+                            color: selected ? theme.accentText : theme.textSecondary,
                             fontWeight: '600',
                             fontSize: 13,
                           }}
@@ -633,7 +936,9 @@ function NotizenApp() {
                   onPress={handleAddCustomCategory}
                   style={[styles.addCategoryBtn, { backgroundColor: theme.accent }]}
                 >
-                  <Text style={styles.addCategoryBtnText}>+ Anlegen</Text>
+                  <Text style={[styles.addCategoryBtnText, { color: theme.accentText }]}>
+                    + Anlegen
+                  </Text>
                 </TouchableOpacity>
               </View>
 
@@ -666,6 +971,7 @@ function NotizenApp() {
                     color: theme.textPrimary,
                     backgroundColor: theme.surface,
                     borderColor: theme.border,
+                    fontSize: fontScale.titleSize,
                   },
                 ]}
               />
@@ -683,6 +989,8 @@ function NotizenApp() {
                     color: theme.textPrimary,
                     backgroundColor: theme.surface,
                     borderColor: theme.border,
+                    fontSize: fontScale.editorBody,
+                    lineHeight: Math.round(fontScale.editorBody * 1.42),
                   },
                 ]}
               />
@@ -702,11 +1010,11 @@ function NotizenApp() {
 
               {editingNoteId && (
                 <TouchableOpacity
-                  onPress={() => confirmDeleteNote(editingNoteId)}
+                  onPress={() => confirmMoveToTrash(editingNoteId)}
                   style={[styles.deleteFullBtn, { borderColor: theme.danger }]}
                 >
                   <Text style={[styles.deleteFullBtnText, { color: theme.danger }]}>
-                    Notiz dauerhaft löschen
+                    In den Papierkorb verschieben
                   </Text>
                 </TouchableOpacity>
               )}
@@ -715,11 +1023,119 @@ function NotizenApp() {
         </SafeAreaView>
       </Modal>
 
-      {/* MODAL 2: EINSTELLUNGEN, BENUTZERHANDBUCH & ENTWICKLERINFO */}
+      {/* MODAL 2: PAPIERKORB */}
+      <Modal
+        visible={trashVisible}
+        animationType="slide"
+        onRequestClose={() => setTrashVisible(false)}
+      >
+        <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
+            <TouchableOpacity onPress={confirmEmptyTrash}>
+              <Text
+                style={[
+                  styles.modalCancel,
+                  {
+                    color:
+                      activeTrashNotes.length > 0 ? theme.danger : theme.textMuted,
+                  },
+                ]}
+              >
+                Leeren
+              </Text>
+            </TouchableOpacity>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+              Papierkorb ({activeTrashNotes.length})
+            </Text>
+            <TouchableOpacity onPress={() => setTrashVisible(false)}>
+              <Text style={[styles.modalSave, { color: theme.accent }]}>Fertig</Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={[styles.trashInfoBanner, { color: theme.textSecondary }]}>
+            Gelöschte Notizen bleiben {TRASH_RETENTION_DAYS} Tage im Papierkorb und werden danach automatisch entfernt.
+          </Text>
+
+          <FlatList
+            data={activeTrashNotes}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Text style={styles.emptyEmoji}>🗂️</Text>
+                <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+                  Papierkorb ist leer
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+                  Gelöschte Notizen erscheinen hier und können wiederhergestellt werden.
+                </Text>
+              </View>
+            }
+            renderItem={({ item }) => (
+              <View
+                style={[
+                  styles.noteCard,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.noteTitle, { color: theme.textPrimary }]}
+                >
+                  {item.title}
+                </Text>
+                {item.content ? (
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.notePreview, { color: theme.textSecondary }]}
+                  >
+                    {item.content}
+                  </Text>
+                ) : null}
+                <Text style={[styles.noteDate, { color: theme.textMuted, marginBottom: 10 }]}>
+                  Noch {getDaysRemainingInTrash(item.deletedAt)}{' '}
+                  {getDaysRemainingInTrash(item.deletedAt) === 1 ? 'Tag' : 'Tage'} im Papierkorb
+                </Text>
+
+                <View style={styles.trashActionsRow}>
+                  <TouchableOpacity
+                    onPress={() => handleRestoreFromTrash(item.id)}
+                    style={[
+                      styles.trashActionBtn,
+                      { backgroundColor: theme.pinBg, borderColor: theme.accent },
+                    ]}
+                  >
+                    <Text style={[styles.trashActionText, { color: theme.accent }]}>
+                      ↩ Wiederherstellen
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => confirmPermanentDelete(item.id)}
+                    style={[
+                      styles.trashActionBtn,
+                      { backgroundColor: 'transparent', borderColor: theme.danger },
+                    ]}
+                  >
+                    <Text style={[styles.trashActionText, { color: theme.danger }]}>
+                      🗑 Endgültig löschen
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          />
+        </SafeAreaView>
+      </Modal>
+
+      {/* MODAL 3: EINSTELLUNGEN, KATEGORIEN, BENUTZERHANDBUCH & ENTWICKLERINFO */}
       <Modal
         visible={settingsVisible}
         animationType="slide"
-        onRequestClose={() => setSettingsVisible(false)}
+        onRequestClose={() => {
+          setEditingCategoryId(null);
+          setEditingCategoryName('');
+          setSettingsVisible(false);
+        }}
       >
         <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
           <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
@@ -727,14 +1143,20 @@ function NotizenApp() {
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               Einstellungen
             </Text>
-            <TouchableOpacity onPress={() => setSettingsVisible(false)}>
+            <TouchableOpacity
+              onPress={() => {
+                setEditingCategoryId(null);
+                setEditingCategoryName('');
+                setSettingsVisible(false);
+              }}
+            >
               <Text style={[styles.modalSave, { color: theme.accent }]}>Fertig</Text>
             </TouchableOpacity>
           </View>
 
           <ScrollView contentContainerStyle={styles.settingsBody}>
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
-              DARSTELLUNG
+              DARSTELLUNG & SCHRIFTGRÖSSE
             </Text>
             <View
               style={[
@@ -748,7 +1170,7 @@ function NotizenApp() {
                     Dunkelmodus (Dark Mode)
                   </Text>
                   <Text style={[styles.settingDesc, { color: theme.textSecondary }]}>
-                    Wechselt zwischen hellem und dunklem Farbschema. Einstellung wird dauerhaft gespeichert.
+                    Passt Farben und Header-Übergang an das dunkle Thema an und speichert den Zustand dauerhaft.
                   </Text>
                 </View>
                 <Switch
@@ -758,6 +1180,141 @@ function NotizenApp() {
                   thumbColor="#FFFFFF"
                 />
               </View>
+
+              <View style={[styles.divider, { backgroundColor: theme.border, marginVertical: 14 }]} />
+
+              <Text style={[styles.settingTitle, { color: theme.textPrimary }]}>
+                Schriftgröße (Karten & Editor)
+              </Text>
+              <Text style={[styles.settingDesc, { color: theme.textSecondary, marginBottom: 10 }]}>
+                Wähle die gewünschte Textgröße für Notizen und Editor.
+              </Text>
+              <View style={styles.fontSizeRow}>
+                {FONT_SCALE_OPTIONS.map((opt) => {
+                  const selected = fontScaleId === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => handleSelectFontScale(opt.id)}
+                      style={[
+                        styles.fontSizeBtn,
+                        {
+                          backgroundColor: selected ? theme.accent : theme.surfaceSecondary,
+                          borderColor: selected ? theme.accent : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: selected ? theme.accentText : theme.textPrimary,
+                          fontWeight: '700',
+                          fontSize: 13,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
+              KATEGORIEN VERWALTEN
+            </Text>
+            <View
+              style={[
+                styles.settingsCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              {categories.length === 0 ? (
+                <Text style={[styles.settingDesc, { color: theme.textSecondary }]}>
+                  Noch keine eigenen Kategorien angelegt. Du kannst im Notiz-Editor jederzeit neue Kategorien erstellen.
+                </Text>
+              ) : (
+                categories.map((cat, idx) => {
+                  const isEditingThis = editingCategoryId === cat.id;
+                  return (
+                    <View key={cat.id}>
+                      {idx > 0 && (
+                        <View
+                          style={[styles.divider, { backgroundColor: theme.border, marginVertical: 8 }]}
+                        />
+                      )}
+                      {isEditingThis ? (
+                        <View style={styles.catEditRow}>
+                          <TextInput
+                            value={editingCategoryName}
+                            onChangeText={setEditingCategoryName}
+                            placeholder="Neuer Name..."
+                            placeholderTextColor={theme.textMuted}
+                            style={[
+                              styles.catRenameInput,
+                              {
+                                color: theme.textPrimary,
+                                backgroundColor: theme.surfaceSecondary,
+                                borderColor: theme.accent,
+                              },
+                            ]}
+                          />
+                          <TouchableOpacity
+                            onPress={handleSaveCategoryRename}
+                            style={[styles.catSmallBtn, { backgroundColor: theme.accent }]}
+                          >
+                            <Text style={{ color: theme.accentText, fontWeight: '700', fontSize: 12 }}>
+                              OK
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => {
+                              setEditingCategoryId(null);
+                              setEditingCategoryName('');
+                            }}
+                            style={[styles.catSmallBtn, { borderColor: theme.border, borderWidth: 1 }]}
+                          >
+                            <Text style={{ color: theme.textSecondary, fontWeight: '600', fontSize: 12 }}>
+                              ✕
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <View style={styles.catManageRow}>
+                          <View style={styles.catDotName}>
+                            <View
+                              style={[styles.colorDot, { backgroundColor: cat.color }]}
+                            />
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.catManageLabel, { color: theme.textPrimary }]}
+                            >
+                              {cat.label}
+                            </Text>
+                          </View>
+                          <View style={styles.catManageActions}>
+                            <TouchableOpacity
+                              onPress={() => startRenameCategory(cat)}
+                              style={[styles.catActionChip, { borderColor: theme.border }]}
+                            >
+                              <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '600' }}>
+                                ✏️ Umbenennen
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => confirmDeleteCategory(cat)}
+                              style={[styles.catActionChip, { borderColor: theme.danger }]}
+                            >
+                              <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '600' }}>
+                                🗑 Löschen
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })
+              )}
             </View>
 
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
@@ -777,17 +1334,17 @@ function NotizenApp() {
               </Text>
 
               <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                2. Eigene Kategorien, Anpinnen & Filtern
+                2. Kategorien, Sortierung & Papierkorb
               </Text>
               <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                Im Editor kannst du eigene Kategorien manuell eingeben und mit „+ Anlegen“ speichern. Über „📌“ heftest du wichtige Notizen nach oben, über Suche und Kategorie-Chips filterst du gezielt.
+                Lege eigene Kategorien im Editor an und verwalte sie hier in den Einstellungen. Sortiere Notizen nach Bearbeitungsdatum, Erstelldatum oder Alphabet. Gelöschte Einträge lassen sich {TRASH_RETENTION_DAYS} Tage lang im Papierkorb (🗂️) wiederherstellen.
               </Text>
 
               <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
                 3. Lokale Datenspeicherung
               </Text>
               <Text style={[styles.manualText, { color: theme.textSecondary, marginBottom: 0 }]}>
-                Alle Notizen, Kategorien sowie deine Design-Auswahl werden automatisch und offline über AsyncStorage auf deinem Gerät gespeichert und bleiben nach dem Schließen der App erhalten.
+                Alle Notizen, Kategorien, Sortierungen, Schriftgrößen sowie deine Design-Auswahl werden automatisch und offline über AsyncStorage auf deinem Gerät gespeichert.
               </Text>
             </View>
 
@@ -838,20 +1395,21 @@ const styles = StyleSheet.create({
   },
   headerBanner: {
     width: '100%',
-    height: 128,
+    height: 132,
+  },
+  headerGradient: {
+    flex: 1,
+    justifyContent: 'flex-end',
   },
   headerSafeArea: {
-    flex: 1,
-  },
-  headerOverlayContent: {
     flex: 1,
   },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     paddingHorizontal: 20,
-    paddingTop: 14,
+    paddingTop: 10,
   },
   searchBox: {
     flex: 1,
@@ -868,7 +1426,6 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
   },
   clearText: {
     fontSize: 16,
@@ -881,13 +1438,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
   },
   gearIcon: {
-    fontSize: 20,
+    fontSize: 19,
+  },
+  badgeCount: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  badgeCountText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   categoryBar: {
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingTop: 10,
+    paddingBottom: 6,
   },
   categoryChip: {
     paddingHorizontal: 14,
@@ -898,6 +1473,29 @@ const styles = StyleSheet.create({
   },
   categoryChipText: {
     fontSize: 13,
+    fontWeight: '600',
+  },
+  sortBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 10,
+  },
+  sortLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginRight: 8,
+  },
+  sortChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginRight: 6,
+  },
+  sortChipText: {
+    fontSize: 12,
     fontWeight: '600',
   },
   listContent: {
@@ -949,13 +1547,10 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   noteTitle: {
-    fontSize: 17,
     fontWeight: '700',
     marginBottom: 4,
   },
   notePreview: {
-    fontSize: 14,
-    lineHeight: 20,
     marginBottom: 10,
   },
   noteDate: {
@@ -964,7 +1559,7 @@ const styles = StyleSheet.create({
   emptyState: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: 70,
+    paddingTop: 60,
     paddingHorizontal: 24,
   },
   emptyEmoji: {
@@ -997,7 +1592,6 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
   },
   fabText: {
-    color: '#FFFFFF',
     fontSize: 32,
     fontWeight: '400',
     marginTop: -2,
@@ -1022,6 +1616,27 @@ const styles = StyleSheet.create({
   },
   modalSave: {
     fontSize: 16,
+    fontWeight: '700',
+  },
+  trashInfoBanner: {
+    fontSize: 12,
+    lineHeight: 17,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  trashActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  trashActionBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  trashActionText: {
+    fontSize: 12.5,
     fontWeight: '700',
   },
   editorBody: {
@@ -1058,7 +1673,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   addCategoryBtnText: {
-    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13,
   },
@@ -1077,7 +1691,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   titleInput: {
-    fontSize: 18,
     fontWeight: '700',
     borderRadius: 12,
     borderWidth: 1,
@@ -1086,8 +1699,6 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   contentInput: {
-    fontSize: 16,
-    lineHeight: 22,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 14,
@@ -1146,6 +1757,69 @@ const styles = StyleSheet.create({
   settingDesc: {
     fontSize: 13,
     lineHeight: 18,
+  },
+  fontSizeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  fontSizeBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  catManageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  catDotName: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 8,
+  },
+  colorDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  catManageLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  catManageActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  catActionChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  catEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  catRenameInput: {
+    flex: 1,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 13.5,
+  },
+  catSmallBtn: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   manualHeading: {
     fontSize: 15,
