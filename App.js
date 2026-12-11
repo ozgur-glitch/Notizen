@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
@@ -144,11 +145,9 @@ function NotizenApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
 
-  // Leseansicht-Modal State
   const [readerVisible, setReaderVisible] = useState(false);
   const [activeReaderNoteId, setActiveReaderNoteId] = useState(null);
 
-  // Editor-Modal State
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [noteTitle, setNoteTitle] = useState('');
@@ -157,10 +156,8 @@ function NotizenApp() {
   const [noteColor, setNoteColor] = useState('default');
   const [notePinned, setNotePinned] = useState(false);
 
-  // Papierkorb-Modal State
   const [trashVisible, setTrashVisible] = useState(false);
 
-  // Einstellungs-Modal State
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [manualExpanded, setManualExpanded] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -897,29 +894,6 @@ function NotizenApp() {
                       </Text>
                     </View>
                   )}
-                  {hasAccentColor && (
-                    <View
-                      style={[
-                        styles.colorTagBadge,
-                        { backgroundColor: colorMeta.swatch + '22' },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.miniSwatchDot,
-                          { backgroundColor: colorMeta.swatch },
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.colorTagText,
-                          { color: isDarkMode ? theme.textPrimary : theme.textSecondary },
-                        ]}
-                      >
-                        {colorMeta.label}
-                      </Text>
-                    </View>
-                  )}
                   {item.pinned && (
                     <View style={[styles.pinBadge, { backgroundColor: theme.pinBg }]}>
                       <Text style={[styles.pinBadgeText, { color: theme.accent }]}>
@@ -1007,7 +981,7 @@ function NotizenApp() {
         <Text style={[styles.fabText, { color: theme.accentText }]}>+</Text>
       </TouchableOpacity>
 
-      {/* MODAL 0: RUHIGE LESEANSICHT (SCHNELL-VORSCHAU) */}
+      {/* MODAL 0: RUHIGE LESEANSICHT */}
       <Modal
         visible={readerVisible && Boolean(readerNote)}
         animationType="slide"
@@ -1058,6 +1032,12 @@ function NotizenApp() {
                       readerColorMeta && readerColorMeta.id !== 'default'
                         ? readerColorMeta.swatch
                         : theme.border,
+                    borderLeftWidth:
+                      readerColorMeta && readerColorMeta.id !== 'default' ? 5 : 1,
+                    borderLeftColor:
+                      readerColorMeta && readerColorMeta.id !== 'default'
+                        ? readerColorMeta.swatch
+                        : theme.border,
                   },
                 ]}
               >
@@ -1073,29 +1053,6 @@ function NotizenApp() {
                         style={[styles.categoryBadgeText, { color: readerCatMeta.color }]}
                       >
                         {readerCatMeta.label}
-                      </Text>
-                    </View>
-                  )}
-                  {readerColorMeta && readerColorMeta.id !== 'default' && (
-                    <View
-                      style={[
-                        styles.colorTagBadge,
-                        { backgroundColor: readerColorMeta.swatch + '22' },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.miniSwatchDot,
-                          { backgroundColor: readerColorMeta.swatch },
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.colorTagText,
-                          { color: isDarkMode ? theme.textPrimary : theme.textSecondary },
-                        ]}
-                      >
-                        {readerColorMeta.label}
                       </Text>
                     </View>
                   )}
@@ -1251,7 +1208,6 @@ function NotizenApp() {
                 </Text>
               )}
 
-              {/* Dezente Farbmarkierung für die Karte */}
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
                 Karten-Farbmarkierung (optional)
               </Text>
@@ -1266,29 +1222,19 @@ function NotizenApp() {
                     <TouchableOpacity
                       key={opt.id}
                       onPress={() => setNoteColor(opt.id)}
+                      accessibilityLabel={`Farbe ${opt.label}`}
                       style={[
-                        styles.colorOptionChip,
+                        styles.colorSwatchBtn,
                         {
                           backgroundColor: theme.surface,
                           borderColor: selected ? opt.swatch : theme.border,
-                          borderWidth: selected ? 2 : 1,
+                          borderWidth: selected ? 2.5 : 1,
                         },
                       ]}
                     >
                       <View
                         style={[styles.colorOptionDot, { backgroundColor: opt.swatch }]}
                       />
-                      <Text
-                        style={[
-                          styles.colorOptionText,
-                          {
-                            color: selected ? theme.textPrimary : theme.textSecondary,
-                            fontWeight: selected ? '700' : '600',
-                          },
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -1346,7 +1292,6 @@ function NotizenApp() {
                 ]}
               />
 
-              {/* Dezenter Wort- & Zeichenzähler */}
               <View style={styles.counterRow}>
                 <Text style={[styles.counterText, { color: theme.textMuted }]}>
                   {editorStats.wordCount}{' '}
@@ -1636,6 +1581,8 @@ function NotizenApp() {
                             onChangeText={setEditingCategoryName}
                             placeholder="Neuer Name..."
                             placeholderTextColor={theme.textMuted}
+                            textAlignVertical="center"
+                            includeFontPadding={false}
                             style={[
                               styles.catRenameInput,
                               {
@@ -1755,7 +1702,7 @@ function NotizenApp() {
                     3. Farbmarkierung & oben anpinnen
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                    Im Editor kannst du eine dezente Farbe (Standard, Blau, Grün, Gelb, Rot) wählen und Notizen oben anpinnen („📌“), damit sie immer oben bleiben.
+                    Im Editor kannst du eine dezente Farbe wählen und Notizen oben anpinnen („📌“), damit sie immer oben bleiben.
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
@@ -1970,23 +1917,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  colorTagBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    gap: 5,
-  },
-  miniSwatchDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  colorTagText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
   pinBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -2150,22 +2080,18 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginBottom: 16,
   },
-  colorOptionChip: {
-    flexDirection: 'row',
+  colorSwatchBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 18,
-    marginRight: 8,
-    gap: 7,
+    marginRight: 10,
   },
   colorOptionDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-  },
-  colorOptionText: {
-    fontSize: 13,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
   },
   customCategoryRow: {
     flexDirection: 'row',
@@ -2175,10 +2101,11 @@ const styles = StyleSheet.create({
   },
   customCategoryInput: {
     flex: 1,
-    height: 42,
+    minHeight: 42,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
+    paddingVertical: 8,
     fontSize: 14,
   },
   addCategoryBtn: {
@@ -2332,14 +2259,16 @@ const styles = StyleSheet.create({
   },
   catRenameInput: {
     flex: 1,
-    height: 36,
+    minHeight: 40,
     borderRadius: 8,
     borderWidth: 1,
     paddingHorizontal: 10,
-    fontSize: 13.5,
+    paddingVertical: 8,
+    fontSize: 14,
+    lineHeight: 18,
   },
   catSmallBtn: {
-    height: 36,
+    minHeight: 40,
     paddingHorizontal: 12,
     borderRadius: 8,
     justifyContent: 'center',
