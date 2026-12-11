@@ -24,9 +24,14 @@ import {
 } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystemLegacy from 'expo-file-system/legacy';
+import * as FileSystemBase from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
+
+const FileSystem = FileSystemLegacy?.StorageAccessFramework
+  ? FileSystemLegacy
+  : FileSystemBase;
 
 const STORAGE_KEYS = {
   NOTES: '@notizen_app_notes_v1',
@@ -341,7 +346,8 @@ function NotizenApp() {
         2
       );
       const stamp = new Date().toISOString().slice(0, 10);
-      const fileName = `Notizen_Backup_${stamp}.json`;
+      const baseFileName = `Notizen_Backup_${stamp}`;
+      const fileName = `${baseFileName}.json`;
 
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
         const blob = new Blob([payload], { type: JSON_MIME_TYPE });
@@ -356,22 +362,27 @@ function NotizenApp() {
         return;
       }
 
-      if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
+      const encoding =
+        FileSystem?.EncodingType?.UTF8 ||
+        FileSystemBase?.EncodingType?.UTF8 ||
+        'utf8';
+
+      if (Platform.OS === 'android' && FileSystem?.StorageAccessFramework) {
         const permissions =
           await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
-        if (!permissions.granted) {
+        if (!permissions?.granted || !permissions?.directoryUri) {
           return;
         }
 
         const targetUri =
           await FileSystem.StorageAccessFramework.createFileAsync(
             permissions.directoryUri,
-            fileName.replace(/\.json$/i, ''),
+            baseFileName,
             JSON_MIME_TYPE
           );
 
         await FileSystem.writeAsStringAsync(targetUri, payload, {
-          encoding: FileSystem.EncodingType.UTF8,
+          encoding,
         });
 
         Alert.alert(
@@ -381,9 +392,19 @@ function NotizenApp() {
         return;
       }
 
-      const localUri = `${FileSystem.documentDirectory}${fileName}`;
+      const baseDir =
+        FileSystem?.documentDirectory ||
+        FileSystem?.cacheDirectory ||
+        FileSystemBase?.documentDirectory ||
+        FileSystemBase?.cacheDirectory;
+
+      if (!baseDir) {
+        throw new Error('Kein Speicherverzeichnis verfügbar.');
+      }
+
+      const localUri = `${baseDir}${fileName}`;
       await FileSystem.writeAsStringAsync(localUri, payload, {
-        encoding: FileSystem.EncodingType.UTF8,
+        encoding,
       });
 
       const canShare = await Sharing.isAvailableAsync();
@@ -392,11 +413,17 @@ function NotizenApp() {
           mimeType: JSON_MIME_TYPE,
           dialogTitle: 'Backup speichern oder teilen',
         });
+      } else {
+        Alert.alert(
+          'Backup erstellt',
+          `Das Backup wurde unter „${localUri}“ abgelegt.`
+        );
       }
     } catch (e) {
+      const detail = e instanceof Error && e.message ? `\n\nDetails: ${e.message}` : '';
       Alert.alert(
         'Backup-Fehler',
-        'Das Backup konnte nicht erstellt oder gespeichert werden.'
+        `Das Backup konnte nicht erstellt oder gespeichert werden.${detail}`
       );
     } finally {
       setIsBackupBusy(false);
@@ -417,13 +444,20 @@ function NotizenApp() {
 
       const pickedAsset = result.assets[0];
       let contentText = '';
+      const encoding =
+        FileSystem?.EncodingType?.UTF8 ||
+        FileSystemBase?.EncodingType?.UTF8 ||
+        'utf8';
 
       if (Platform.OS === 'web' && pickedAsset.file && pickedAsset.file.text) {
         contentText = await pickedAsset.file.text();
-      } else {
+      } else if (FileSystem?.readAsStringAsync) {
         contentText = await FileSystem.readAsStringAsync(pickedAsset.uri, {
-          encoding: FileSystem.EncodingType.UTF8,
+          encoding,
         });
+      } else {
+        const res = await fetch(pickedAsset.uri);
+        contentText = await res.text();
       }
 
       const {
@@ -465,9 +499,10 @@ function NotizenApp() {
         ]
       );
     } catch (e) {
+      const detail = e instanceof Error && e.message ? `\n\nDetails: ${e.message}` : '';
       Alert.alert(
         'Wiederherstellungsfehler',
-        'Die ausgewählte Datei ist kein gültiges Backup.'
+        `Die ausgewählte Datei ist kein gültiges Backup.${detail}`
       );
     } finally {
       setIsBackupBusy(false);
