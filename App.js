@@ -49,6 +49,44 @@ const SORT_OPTIONS = [
   { id: 'titleDesc', label: 'Z–A' },
 ];
 
+const NOTE_COLOR_OPTIONS = [
+  {
+    id: 'default',
+    label: 'Standard',
+    swatch: '#94A3B8',
+    lightTint: null,
+    darkTint: null,
+  },
+  {
+    id: 'blue',
+    label: 'Blau',
+    swatch: '#3B82F6',
+    lightTint: '#F0F7FF',
+    darkTint: '#152744',
+  },
+  {
+    id: 'green',
+    label: 'Grün',
+    swatch: '#10B981',
+    lightTint: '#ECFDF5',
+    darkTint: '#112E29',
+  },
+  {
+    id: 'yellow',
+    label: 'Gelb',
+    swatch: '#F59E0B',
+    lightTint: '#FFFBEB',
+    darkTint: '#332711',
+  },
+  {
+    id: 'red',
+    label: 'Rot',
+    swatch: '#EF4444',
+    lightTint: '#FEF2F2',
+    darkTint: '#33171B',
+  },
+];
+
 const CATEGORY_COLORS = [
   '#0EA5E9',
   '#10B981',
@@ -106,15 +144,23 @@ function NotizenApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
 
+  // Leseansicht-Modal State
+  const [readerVisible, setReaderVisible] = useState(false);
+  const [activeReaderNoteId, setActiveReaderNoteId] = useState(null);
+
+  // Editor-Modal State
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [noteTitle, setNoteTitle] = useState('');
   const [noteContent, setNoteContent] = useState('');
   const [noteCategory, setNoteCategory] = useState('');
+  const [noteColor, setNoteColor] = useState('default');
   const [notePinned, setNotePinned] = useState(false);
 
+  // Papierkorb-Modal State
   const [trashVisible, setTrashVisible] = useState(false);
 
+  // Einstellungs-Modal State
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [manualExpanded, setManualExpanded] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -365,12 +411,42 @@ function NotizenApp() {
     Alert.alert('Kopiert', 'Die Notiz wurde in die Zwischenablage kopiert.');
   };
 
+  const handleDuplicateNote = async (sourceNote) => {
+    if (!sourceNote) return;
+    const now = new Date().toISOString();
+    const baseTitle = (sourceNote.title || 'Unbenannte Notiz').trim();
+    const copyTitle = baseTitle.endsWith('(Kopie)')
+      ? baseTitle
+      : `${baseTitle} (Kopie)`;
+
+    const duplicatedNote = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: copyTitle,
+      content: sourceNote.content || '',
+      category: sourceNote.category || '',
+      color: sourceNote.color || 'default',
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await persistNotes([duplicatedNote, ...notes]);
+    Alert.alert('Dupliziert', `„${copyTitle}“ wurde als neue Notiz angelegt.`);
+  };
+
+  const openReader = (note) => {
+    if (!note) return;
+    setActiveReaderNoteId(note.id);
+    setReaderVisible(true);
+  };
+
   const openEditor = (note = null) => {
     if (note) {
       setEditingNoteId(note.id);
       setNoteTitle(note.title);
       setNoteContent(note.content);
       setNoteCategory(note.category || '');
+      setNoteColor(note.color || 'default');
       setNotePinned(Boolean(note.pinned));
     } else {
       setEditingNoteId(null);
@@ -379,6 +455,7 @@ function NotizenApp() {
       setNoteCategory(
         selectedCategory !== 'all' ? selectedCategory : (categories[0]?.id ?? '')
       );
+      setNoteColor('default');
       setNotePinned(false);
     }
     setEditorVisible(true);
@@ -403,6 +480,7 @@ function NotizenApp() {
               title: trimmedTitle || 'Unbenannte Notiz',
               content: trimmedContent,
               category: noteCategory,
+              color: noteColor || 'default',
               pinned: notePinned,
               updatedAt: now,
             }
@@ -415,6 +493,7 @@ function NotizenApp() {
         title: trimmedTitle || 'Unbenannte Notiz',
         content: trimmedContent,
         category: noteCategory,
+        color: noteColor || 'default',
         pinned: notePinned,
         createdAt: now,
         updatedAt: now,
@@ -451,6 +530,10 @@ function NotizenApp() {
               persistTrash(updatedTrash),
             ]);
 
+            if (activeReaderNoteId === id) {
+              setReaderVisible(false);
+              setActiveReaderNoteId(null);
+            }
             if (editingNoteId === id) {
               setEditorVisible(false);
             }
@@ -467,7 +550,11 @@ function NotizenApp() {
     const { deletedAt, ...restoredNote } = item;
     const updatedTrash = trashNotes.filter((t) => t.id !== trashId);
     const updatedNotes = [
-      { ...restoredNote, updatedAt: new Date().toISOString() },
+      {
+        ...restoredNote,
+        color: restoredNote.color || 'default',
+        updatedAt: new Date().toISOString(),
+      },
       ...notes,
     ];
 
@@ -555,6 +642,21 @@ function NotizenApp() {
     );
   }, [trashNotes]);
 
+  const readerNote = useMemo(
+    () => notes.find((n) => n.id === activeReaderNoteId) || null,
+    [notes, activeReaderNoteId]
+  );
+
+  const editorStats = useMemo(() => {
+    const text = noteContent || '';
+    const charCount = text.length;
+    const words = text.trim() ? text.trim().split(/\s+/).filter(Boolean) : [];
+    return {
+      wordCount: words.length,
+      charCount,
+    };
+  }, [noteContent]);
+
   const formatDate = (isoString) => {
     try {
       const date = new Date(isoString);
@@ -588,6 +690,12 @@ function NotizenApp() {
     );
   };
 
+  const getNoteColorMeta = (colorId) => {
+    return (
+      NOTE_COLOR_OPTIONS.find((c) => c.id === colorId) || NOTE_COLOR_OPTIONS[0]
+    );
+  };
+
   if (isLoading) {
     return (
       <View style={[styles.centered, { backgroundColor: theme.background }]}>
@@ -595,6 +703,9 @@ function NotizenApp() {
       </View>
     );
   }
+
+  const readerColorMeta = readerNote ? getNoteColorMeta(readerNote.color) : null;
+  const readerCatMeta = readerNote ? getCategoryMeta(readerNote.category) : null;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -748,15 +859,27 @@ function NotizenApp() {
         }
         renderItem={({ item }) => {
           const catMeta = getCategoryMeta(item.category);
+          const colorMeta = getNoteColorMeta(item.color);
+          const tintedBg = isDarkMode
+            ? colorMeta.darkTint || theme.surface
+            : colorMeta.lightTint || theme.surface;
+          const hasAccentColor = colorMeta.id !== 'default';
+
           return (
             <TouchableOpacity
               activeOpacity={0.85}
-              onPress={() => openEditor(item)}
+              onPress={() => openReader(item)}
               style={[
                 styles.noteCard,
                 {
-                  backgroundColor: theme.surface,
+                  backgroundColor: tintedBg,
                   borderColor: item.pinned ? theme.accent : theme.border,
+                  borderLeftWidth: hasAccentColor ? 5 : 1,
+                  borderLeftColor: hasAccentColor
+                    ? colorMeta.swatch
+                    : item.pinned
+                    ? theme.accent
+                    : theme.border,
                 },
               ]}
             >
@@ -774,6 +897,29 @@ function NotizenApp() {
                       </Text>
                     </View>
                   )}
+                  {hasAccentColor && (
+                    <View
+                      style={[
+                        styles.colorTagBadge,
+                        { backgroundColor: colorMeta.swatch + '22' },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.miniSwatchDot,
+                          { backgroundColor: colorMeta.swatch },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.colorTagText,
+                          { color: isDarkMode ? theme.textPrimary : theme.textSecondary },
+                        ]}
+                      >
+                        {colorMeta.label}
+                      </Text>
+                    </View>
+                  )}
                   {item.pinned && (
                     <View style={[styles.pinBadge, { backgroundColor: theme.pinBg }]}>
                       <Text style={[styles.pinBadgeText, { color: theme.accent }]}>
@@ -784,6 +930,13 @@ function NotizenApp() {
                 </View>
 
                 <View style={styles.cardActions}>
+                  <TouchableOpacity
+                    onPress={() => handleDuplicateNote(item)}
+                    style={styles.miniActionBtn}
+                    accessibilityLabel="Notiz duplizieren"
+                  >
+                    <Text style={{ fontSize: 15 }}>📑</Text>
+                  </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => handleCopyNote(item.title, item.content)}
                     style={styles.miniActionBtn}
@@ -854,6 +1007,183 @@ function NotizenApp() {
         <Text style={[styles.fabText, { color: theme.accentText }]}>+</Text>
       </TouchableOpacity>
 
+      {/* MODAL 0: RUHIGE LESEANSICHT (SCHNELL-VORSCHAU) */}
+      <Modal
+        visible={readerVisible && Boolean(readerNote)}
+        animationType="slide"
+        onRequestClose={() => {
+          setReaderVisible(false);
+          setActiveReaderNoteId(null);
+        }}
+      >
+        <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
+            <TouchableOpacity
+              onPress={() => {
+                setReaderVisible(false);
+                setActiveReaderNoteId(null);
+              }}
+            >
+              <Text style={[styles.modalCancel, { color: theme.textSecondary }]}>
+                Schließen
+              </Text>
+            </TouchableOpacity>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+              Leseansicht
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                if (!readerNote) return;
+                const target = readerNote;
+                setReaderVisible(false);
+                openEditor(target);
+              }}
+            >
+              <Text style={[styles.modalSave, { color: theme.accent }]}>
+                ✏️ Bearbeiten
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {readerNote && (
+            <ScrollView contentContainerStyle={styles.readerBody}>
+              <View
+                style={[
+                  styles.readerSheet,
+                  {
+                    backgroundColor: isDarkMode
+                      ? readerColorMeta?.darkTint || theme.surface
+                      : readerColorMeta?.lightTint || theme.surface,
+                    borderColor:
+                      readerColorMeta && readerColorMeta.id !== 'default'
+                        ? readerColorMeta.swatch
+                        : theme.border,
+                  },
+                ]}
+              >
+                <View style={[styles.badgeRow, { marginBottom: 12 }]}>
+                  {readerCatMeta && (
+                    <View
+                      style={[
+                        styles.categoryBadge,
+                        { backgroundColor: readerCatMeta.color + '22' },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.categoryBadgeText, { color: readerCatMeta.color }]}
+                      >
+                        {readerCatMeta.label}
+                      </Text>
+                    </View>
+                  )}
+                  {readerColorMeta && readerColorMeta.id !== 'default' && (
+                    <View
+                      style={[
+                        styles.colorTagBadge,
+                        { backgroundColor: readerColorMeta.swatch + '22' },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.miniSwatchDot,
+                          { backgroundColor: readerColorMeta.swatch },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.colorTagText,
+                          { color: isDarkMode ? theme.textPrimary : theme.textSecondary },
+                        ]}
+                      >
+                        {readerColorMeta.label}
+                      </Text>
+                    </View>
+                  )}
+                  {readerNote.pinned && (
+                    <View style={[styles.pinBadge, { backgroundColor: theme.pinBg }]}>
+                      <Text style={[styles.pinBadgeText, { color: theme.accent }]}>
+                        📌 Angepinnt
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                <Text
+                  style={[
+                    styles.readerTitle,
+                    {
+                      color: theme.textPrimary,
+                      fontSize: Math.round(fontScale.titleSize * 1.18),
+                    },
+                  ]}
+                >
+                  {readerNote.title}
+                </Text>
+
+                <Text style={[styles.readerMetaDate, { color: theme.textMuted }]}>
+                  Bearbeitet: {formatDate(readerNote.updatedAt)}
+                </Text>
+
+                <View
+                  style={[
+                    styles.divider,
+                    { backgroundColor: theme.border, marginVertical: 14 },
+                  ]}
+                />
+
+                <Text
+                  style={[
+                    styles.readerContentText,
+                    {
+                      color: theme.textPrimary,
+                      fontSize: fontScale.editorBody,
+                      lineHeight: Math.round(fontScale.editorBody * 1.55),
+                    },
+                  ]}
+                >
+                  {readerNote.content || 'Kein Textinhalt vorhanden.'}
+                </Text>
+              </View>
+
+              <View style={styles.readerActionsGrid}>
+                <TouchableOpacity
+                  onPress={() => handleCopyNote(readerNote.title, readerNote.content)}
+                  style={[
+                    styles.readerSecondaryBtn,
+                    { backgroundColor: theme.surface, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.readerSecondaryBtnText, { color: theme.textPrimary }]}>
+                    📋 Kopieren
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => handleDuplicateNote(readerNote)}
+                  style={[
+                    styles.readerSecondaryBtn,
+                    { backgroundColor: theme.surface, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.readerSecondaryBtnText, { color: theme.textPrimary }]}>
+                    📑 Duplizieren
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => confirmMoveToTrash(readerNote.id)}
+                style={[styles.deleteFullBtn, { borderColor: theme.danger }]}
+              >
+                <Text style={[styles.deleteFullBtnText, { color: theme.danger }]}>
+                  In den Papierkorb verschieben
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+          )}
+        </SafeAreaView>
+      </Modal>
+
+      {/* MODAL 1: NOTIZ EDITOR */}
       <Modal
         visible={editorVisible}
         animationType="slide"
@@ -921,6 +1251,49 @@ function NotizenApp() {
                 </Text>
               )}
 
+              {/* Dezente Farbmarkierung für die Karte */}
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                Karten-Farbmarkierung (optional)
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.editorCategoriesScroll}
+              >
+                {NOTE_COLOR_OPTIONS.map((opt) => {
+                  const selected = noteColor === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => setNoteColor(opt.id)}
+                      style={[
+                        styles.colorOptionChip,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: selected ? opt.swatch : theme.border,
+                          borderWidth: selected ? 2 : 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[styles.colorOptionDot, { backgroundColor: opt.swatch }]}
+                      />
+                      <Text
+                        style={[
+                          styles.colorOptionText,
+                          {
+                            color: selected ? theme.textPrimary : theme.textSecondary,
+                            fontWeight: selected ? '700' : '600',
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
               <View
                 style={[
                   styles.pinToggleRow,
@@ -973,6 +1346,16 @@ function NotizenApp() {
                 ]}
               />
 
+              {/* Dezenter Wort- & Zeichenzähler */}
+              <View style={styles.counterRow}>
+                <Text style={[styles.counterText, { color: theme.textMuted }]}>
+                  {editorStats.wordCount}{' '}
+                  {editorStats.wordCount === 1 ? 'Wort' : 'Wörter'} ·{' '}
+                  {editorStats.charCount}{' '}
+                  {editorStats.charCount === 1 ? 'Zeichen' : 'Zeichen'}
+                </Text>
+              </View>
+
               <TouchableOpacity
                 onPress={() => handleCopyNote(noteTitle, noteContent)}
                 style={[
@@ -1000,6 +1383,7 @@ function NotizenApp() {
         </SafeAreaView>
       </Modal>
 
+      {/* MODAL 2: PAPIERKORB */}
       <Modal
         visible={trashVisible}
         animationType="slide"
@@ -1103,6 +1487,7 @@ function NotizenApp() {
         </SafeAreaView>
       </Modal>
 
+      {/* MODAL 3: EINSTELLUNGEN, KATEGORIEN, BENUTZERHANDBUCH & ENTWICKLERINFO */}
       <Modal
         visible={settingsVisible}
         animationType="slide"
@@ -1319,7 +1704,6 @@ function NotizenApp() {
               )}
             </View>
 
-            {/* Aufklappbares Benutzerhandbuch (standardmäßig zusammengeklappt) */}
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
               BENUTZERHANDBUCH
             </Text>
@@ -1361,17 +1745,17 @@ function NotizenApp() {
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                    2. Notiz ansehen, bearbeiten & kopieren
+                    2. Leseansicht, Bearbeiten, Kopieren & Duplizieren
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                    Tippe auf eine Notizkarte, um sie zu öffnen und zu bearbeiten. Mit dem Kopier-Symbol („📋“) auf der Karte oder im Editor kopierst du Titel und Text sofort in die Zwischenablage.
+                    Beim Antippen einer Notiz öffnet sich zuerst die ruhige Leseansicht – über „Bearbeiten“ gelangst du in den Editor. Mit „📑“ duplizierst du eine Notiz als Vorlage, mit „📋“ kopierst du Titel und Text in die Zwischenablage.
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                    3. Wichtige Notizen oben anpinnen
+                    3. Farbmarkierung & oben anpinnen
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                    Tippe auf das Pin-Symbol („📌“) einer Notiz oder aktiviere im Editor „Notiz oben anpinnen“. Angepinnte Notizen bleiben immer ganz oben in deiner Liste.
+                    Im Editor kannst du eine dezente Farbe (Standard, Blau, Grün, Gelb, Rot) wählen und Notizen oben anpinnen („📌“), damit sie immer oben bleiben.
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
@@ -1392,7 +1776,7 @@ function NotizenApp() {
                     6. Löschen & Papierkorb (7 Tage)
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary }]}>
-                    Über das Papierkorb-Symbol („🗑️“) auf einer Notiz oder im Editor verschiebst du Einträge in den Papierkorb (🗂️ oben neben den Einstellungen). Dort kannst du sie {TRASH_RETENTION_DAYS} Tage lang wiederherstellen oder endgültig löschen.
+                    Über das Papierkorb-Symbol („🗑️“) auf einer Notiz, in der Leseansicht oder im Editor verschiebst du Einträge in den Papierkorb (🗂️ oben neben den Einstellungen). Dort kannst du sie {TRASH_RETENTION_DAYS} Tage lang wiederherstellen oder endgültig löschen.
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
@@ -1586,6 +1970,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  colorTagBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    gap: 5,
+  },
+  miniSwatchDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  colorTagText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
   pinBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -1598,7 +1999,7 @@ const styles = StyleSheet.create({
   cardActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   miniActionBtn: {
     padding: 4,
@@ -1675,6 +2076,42 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
+  readerBody: {
+    padding: 20,
+    paddingBottom: 40,
+  },
+  readerSheet: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 18,
+    marginBottom: 16,
+  },
+  readerTitle: {
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  readerMetaDate: {
+    fontSize: 12,
+  },
+  readerContentText: {
+    fontWeight: '400',
+  },
+  readerActionsGrid: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 12,
+  },
+  readerSecondaryBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  readerSecondaryBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
   trashInfoBanner: {
     fontSize: 12,
     lineHeight: 17,
@@ -1712,6 +2149,23 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     marginBottom: 16,
+  },
+  colorOptionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 18,
+    marginRight: 8,
+    gap: 7,
+  },
+  colorOptionDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  colorOptionText: {
+    fontSize: 13,
   },
   customCategoryRow: {
     flexDirection: 'row',
@@ -1766,7 +2220,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
     minHeight: 200,
+    marginBottom: 6,
+  },
+  counterRow: {
+    alignItems: 'flex-end',
     marginBottom: 14,
+  },
+  counterText: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   copyFullBtn: {
     borderWidth: 1.5,
