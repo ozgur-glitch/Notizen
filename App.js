@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
@@ -25,6 +24,9 @@ import {
 } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system';
+import * as DocumentPicker from 'expo-document-picker';
+import * as Sharing from 'expo-sharing';
 
 const STORAGE_KEYS = {
   NOTES: '@notizen_app_notes_v1',
@@ -34,6 +36,7 @@ const STORAGE_KEYS = {
   FONT_SIZE: '@notizen_app_font_size_v1',
 };
 
+const JSON_MIME_TYPE = 'application/json';
 const TRASH_RETENTION_DAYS = 7;
 const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -130,6 +133,36 @@ const DARK_THEME = {
   headerFade: ['rgba(12, 46, 62, 0)', 'rgba(11, 29, 43, 0.65)', '#0B1120'],
 };
 
+function extractNotesFromBackupPayload(rawText) {
+  const parsed = JSON.parse(rawText);
+  if (Array.isArray(parsed)) {
+    return {
+      notes: parsed,
+      trashNotes: null,
+      categories: null,
+      theme: null,
+      fontSize: null,
+    };
+  }
+  if (parsed && Array.isArray(parsed.notes)) {
+    return {
+      notes: parsed.notes,
+      trashNotes: Array.isArray(parsed.trashNotes) ? parsed.trashNotes : null,
+      categories: Array.isArray(parsed.categories) ? parsed.categories : null,
+      theme:
+        parsed.theme === 'dark' || parsed.theme === 'light'
+          ? parsed.theme
+          : null,
+      fontSize:
+        typeof parsed.fontSize === 'string' &&
+        FONT_SCALE_OPTIONS.some((opt) => opt.id === parsed.fontSize)
+          ? parsed.fontSize
+          : null,
+    };
+  }
+  throw new Error('Ungültiges Backup-Format');
+}
+
 function NotizenApp() {
   const insets = useSafeAreaInsets();
   const bottomSafeOffset = Math.max(insets.bottom, 16);
@@ -141,6 +174,7 @@ function NotizenApp() {
   const [fontScaleId, setFontScaleId] = useState('medium');
   const [sortBy, setSortBy] = useState('updatedAt');
   const [isLoading, setIsLoading] = useState(true);
+  const [isBackupBusy, setIsBackupBusy] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -287,6 +321,156 @@ function NotizenApp() {
       await AsyncStorage.setItem(STORAGE_KEYS.FONT_SIZE, scaleId);
     } catch (error) {
       // UI bleibt aktualisiert
+    }
+  };
+
+  const handleCreateBackup = async () => {
+    setIsBackupBusy(true);
+    try {
+      const payload = JSON.stringify(
+        {
+          app: 'notizen_app',
+          exportedAt: new Date().toISOString(),
+          theme: isDarkMode ? 'dark' : 'light',
+          fontSize: fontScaleId,
+          categories,
+          notes,
+          trashNotes: pruneExpiredTrash(trashNotes),
+        },
+        null,
+        2
+      );
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fileName = `Notizen_Backup_${stamp}.json`;
+
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const blob = new Blob([payload], { type: JSON_MIME_TYPE });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
+        const permissions =
+          await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!permissions.granted) {
+          return;
+        }
+
+        const targetUri =
+          await FileSystem.StorageAccessFramework.createFileAsync(
+            permissions.directoryUri,
+            fileName.replace(/\.json$/i, ''),
+            JSON_MIME_TYPE
+          );
+
+        await FileSystem.writeAsStringAsync(targetUri, payload, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+
+        Alert.alert(
+          'Backup gespeichert',
+          `Das Backup „${fileName}“ wurde gespeichert.`
+        );
+        return;
+      }
+
+      const localUri = `${FileSystem.documentDirectory}${fileName}`;
+      await FileSystem.writeAsStringAsync(localUri, payload, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(localUri, {
+          mimeType: JSON_MIME_TYPE,
+          dialogTitle: 'Backup speichern oder teilen',
+        });
+      }
+    } catch (e) {
+      Alert.alert(
+        'Backup-Fehler',
+        'Das Backup konnte nicht erstellt oder gespeichert werden.'
+      );
+    } finally {
+      setIsBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    setIsBackupBusy(true);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/json', '*/*'],
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const pickedAsset = result.assets[0];
+      let contentText = '';
+
+      if (Platform.OS === 'web' && pickedAsset.file && pickedAsset.file.text) {
+        contentText = await pickedAsset.file.text();
+      } else {
+        contentText = await FileSystem.readAsStringAsync(pickedAsset.uri, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+      }
+
+      const {
+        notes: restoredNotes,
+        trashNotes: restoredTrash,
+        categories: restoredCategories,
+        theme: restoredTheme,
+        fontSize: restoredFontSize,
+      } = extractNotesFromBackupPayload(contentText);
+
+      Alert.alert(
+        'Backup wiederherstellen',
+        `${restoredNotes.length} Notizen aus dem Backup laden? Bestehende Einträge werden ersetzt.`,
+        [
+          { text: 'Abbrechen', style: 'cancel' },
+          {
+            text: 'Wiederherstellen',
+            onPress: async () => {
+              await persistNotes(restoredNotes);
+              if (Array.isArray(restoredTrash)) {
+                await persistTrash(pruneExpiredTrash(restoredTrash));
+              }
+              if (Array.isArray(restoredCategories)) {
+                await persistCategories(restoredCategories);
+                setSelectedCategory('all');
+              }
+              if (restoredTheme === 'dark' || restoredTheme === 'light') {
+                await handleToggleDarkMode(restoredTheme === 'dark');
+              }
+              if (restoredFontSize) {
+                await handleSelectFontScale(restoredFontSize);
+              }
+              Alert.alert(
+                'Wiederhergestellt',
+                `${restoredNotes.length} Notizen wurden erfolgreich geladen.`
+              );
+            },
+          },
+        ]
+      );
+    } catch (e) {
+      Alert.alert(
+        'Wiederherstellungsfehler',
+        'Die ausgewählte Datei ist kein gültiges Backup.'
+      );
+    } finally {
+      setIsBackupBusy(false);
     }
   };
 
@@ -1432,7 +1616,7 @@ function NotizenApp() {
         </SafeAreaView>
       </Modal>
 
-      {/* MODAL 3: EINSTELLUNGEN, KATEGORIEN, BENUTZERHANDBUCH & ENTWICKLERINFO */}
+      {/* MODAL 3: EINSTELLUNGEN, KATEGORIEN, BACKUP, BENUTZERHANDBUCH & ENTWICKLERINFO */}
       <Modal
         visible={settingsVisible}
         animationType="slide"
@@ -1652,6 +1836,56 @@ function NotizenApp() {
             </View>
 
             <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
+              BACKUP (.JSON)
+            </Text>
+            <View
+              style={[
+                styles.settingsCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <Text style={[styles.settingDesc, { color: theme.textSecondary, marginBottom: 12 }]}>
+                Sichere alle Notizen, Kategorien, den Papierkorb und Einstellungen als JSON-Datei oder stelle ein vorhandenes Backup wieder her.
+              </Text>
+              <View style={styles.backupActionRow}>
+                <TouchableOpacity
+                  onPress={handleCreateBackup}
+                  disabled={isBackupBusy}
+                  style={[
+                    styles.backupBtn,
+                    { backgroundColor: theme.accent },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.backupBtnText, { color: theme.accentText }]}
+                  >
+                    {isBackupBusy ? 'Sichere...' : 'Backup erstellen'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleRestoreBackup}
+                  disabled={isBackupBusy}
+                  style={[
+                    styles.backupBtn,
+                    {
+                      backgroundColor: theme.surfaceSecondary,
+                      borderColor: theme.accent,
+                      borderWidth: 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.backupBtnText, { color: theme.accent }]}
+                  >
+                    {isBackupBusy ? 'Lade...' : 'Wiederherstellen'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>
               BENUTZERHANDBUCH
             </Text>
             <View
@@ -1727,10 +1961,10 @@ function NotizenApp() {
                   </Text>
 
                   <Text style={[styles.manualHeading, { color: theme.textPrimary }]}>
-                    7. Dunkelmodus, Schriftgröße & offline Speichern
+                    7. Backup (.json), Dunkelmodus & Schriftgröße
                   </Text>
                   <Text style={[styles.manualText, { color: theme.textSecondary, marginBottom: 0 }]}>
-                    In den Einstellungen wechselst du zwischen Hell- und Dunkelmodus und wählst „Klein“, „Mittel“ oder „Groß“ für die Schrift. Alle Notizen, Kategorien und Einstellungen werden automatisch lokal auf deinem Gerät gespeichert – auch ohne Internet.
+                    Unter „Backup (.json)“ sicherst du alle Notizen, Kategorien, den Papierkorb sowie Design-Einstellungen als Datei und kannst sie jederzeit wieder einspielen. Alle Änderungen werden außerdem automatisch lokal auf deinem Gerät gespeichert.
                   </Text>
                 </View>
               )}
@@ -2219,6 +2453,22 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
+  },
+  backupActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  backupBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+  },
+  backupBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   catManageRow: {
     flexDirection: 'row',
